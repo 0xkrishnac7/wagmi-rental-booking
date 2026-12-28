@@ -64,7 +64,7 @@ const startBody = async (over: Record<string, unknown> = {}, id = adult) => ({
   action: "start", plan_id: "3d", extra_controllers: 1, extra_games: 0, start_at: tomorrow(),
   name: "Rohan Patil", phone: "+91 98220 12345", email: "rohan@example.com", consent: true,
   alt_name: "Suresh Patil", alt_phone: "9890011122", address: "B-402, Bellagio, Bhintade Nagar, Undri, Pune", pincode: "411060",
-  handover: "self", selfie: fakeJpeg(), aadhaar_front: fakeJpeg(), aadhaar_back: fakeJpeg(), qr: await makeQr(id, privateKey), ...over,
+  handover: "self", selfie: fakeJpeg(), aadhaar_docs: [fakeJpeg(), fakeJpeg()], qr: await makeQr(id, privateKey), ...over,
 });
 
 Deno.test("prices match the poster", () => {
@@ -118,8 +118,8 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
-  assert(docs.has(`${row.ref}/aadhaar-front.jpg`) && docs.has(`${row.ref}/aadhaar-back.jpg`));
-  assertEquals(row.aadhaar_back_path, `${row.ref}/aadhaar-back.jpg`);
+  assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
+  assertEquals(row.aadhaar_back_path, `${row.ref}/aadhaar-2.jpg`);
   // No Aadhaar digits, reference id, photo or raw QR stored
   const stored = JSON.stringify(row);
   assert(!stored.includes("1234202612"), "reference id must not be stored");
@@ -226,7 +226,9 @@ Deno.test("address mismatch makes the address proof compulsory", async () => {
 Deno.test("form checks", async () => {
   const d = deps(memDb());
   assertEquals((await post(d, await startBody({ selfie: "" }))).status, 400);
-  assertEquals((await post(d, await startBody({ aadhaar_back: "" }))).status, 400);
+  assertEquals((await post(d, await startBody({ aadhaar_docs: [] }))).status, 400);
+  assertEquals((await post(d, await startBody({ aadhaar_docs: [fakeJpeg(), fakeJpeg(), fakeJpeg()] }))).status, 400);
+  assertEquals((await post(d, await startBody({ aadhaar_docs: [fakeJpeg()] }))).status, 200, "one file (e-Aadhaar PDF page) is enough");
   assertEquals((await post(d, await startBody({ selfie: btoa("not a photo".repeat(300)) }))).status, 400);
   assertEquals((await post(d, await startBody({ alt_phone: "9822012345" }))).status, 400);
   assertEquals((await post(d, await startBody({ alt_name: "" }))).status, 400);

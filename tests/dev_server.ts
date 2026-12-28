@@ -61,6 +61,6 @@ Deno.serve({ port: PORT }, async (req) => {
   try {
     let body: string | Uint8Array = await Deno.readFile(new URL(`../web/${file}`, import.meta.url));
     if (file === "index.html") body = new TextDecoder().decode(body).replace(/window\.WAGMI_API = "[^"]*"/, 'window.WAGMI_API = "/api"').replace("https://checkout.razorpay.com/v1/checkout.js", "/fake-checkout.js");
-    return new Response(body as BodyInit, { headers: { "content-type": ({ html: "text/html", ttf: "font/ttf", js: "text/javascript", wasm: "application/wasm" } as Record<string, string>)[file.split(".").pop()!] ?? "image/png" } });
+    return new Response(body as BodyInit, { headers: { "content-type": ({ html: "text/html", ttf: "font/ttf", js: "text/javascript", mjs: "text/javascript", wasm: "application/wasm" } as Record<string, string>)[file.split(".").pop()!] ?? "image/png" } });
   } catch { return new Response("not found", { status: 404 }); }
 });

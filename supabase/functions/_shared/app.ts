@@ -85,9 +85,11 @@ async function startAction(b: any, deps: Deps) {
   const selfie = jpegFrom(b.selfie, "photo of you");
   if (!selfie) throw new UserError("Add a clear photo of yourself.");
   const addressProof = jpegFrom(b.address_proof, "address proof");
-  const aadhaarFront = jpegFrom(b.aadhaar_front, "Aadhaar front");
-  const aadhaarBack = jpegFrom(b.aadhaar_back, "Aadhaar back");
-  if (!aadhaarFront || !aadhaarBack) throw new UserError("Upload photos of the front and back of your Aadhaar.");
+  // Aadhaar: 1 or 2 images (photos, or pages of the e-Aadhaar PDF made into images on the phone).
+  const rawDocs: unknown[] = Array.isArray(b.aadhaar_docs) ? b.aadhaar_docs : [b.aadhaar_front, b.aadhaar_back];
+  const aadhaarDocs = rawDocs.filter((x) => x).slice(0, 3).map((x, i) => jpegFrom(x, `Aadhaar file ${i + 1}`)!);
+  if (!aadhaarDocs.length) throw new UserError("Upload your Aadhaar (front and back, or the e-Aadhaar PDF).");
+  if (aadhaarDocs.length > 2) throw new UserError("Upload up to 2 Aadhaar files.");
 
   const start = new Date(String(b.start_at ?? ""));
   if (isNaN(start.getTime())) throw new UserError("Pick a start date and time.");
@@ -114,8 +116,7 @@ async function startAction(b: any, deps: Deps) {
   const ref = bookingRef();
   await db.uploadDoc(`${ref}/photo.jpg`, selfie, "image/jpeg");
   if (addressProof) await db.uploadDoc(`${ref}/address-proof.jpg`, addressProof, "image/jpeg");
-  await db.uploadDoc(`${ref}/aadhaar-front.jpg`, aadhaarFront, "image/jpeg");
-  await db.uploadDoc(`${ref}/aadhaar-back.jpg`, aadhaarBack, "image/jpeg");
+  for (const [i, img] of aadhaarDocs.entries()) await db.uploadDoc(`${ref}/aadhaar-${i + 1}.jpg`, img, "image/jpeg");
 
   const row = await db.insert({
     ref, access_token: randomToken(), status: "verified",
@@ -125,7 +126,7 @@ async function startAction(b: any, deps: Deps) {
     alt_contact_name: altName, alt_contact_phone: altPhone, address, pincode,
     handover: q.handover, delivery_fee_inr: q.delivery, extra_games_note: gamesNote || null,
     selfie_path: `${ref}/photo.jpg`, address_proof_path: addressProof ? `${ref}/address-proof.jpg` : null,
-    aadhaar_front_path: `${ref}/aadhaar-front.jpg`, aadhaar_back_path: `${ref}/aadhaar-back.jpg`,
+    aadhaar_front_path: `${ref}/aadhaar-1.jpg`, aadhaar_back_path: aadhaarDocs[1] ? `${ref}/aadhaar-2.jpg` : null,
     declared_at: now.toISOString(),
     kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
     id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,

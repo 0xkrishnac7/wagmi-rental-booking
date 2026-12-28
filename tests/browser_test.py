@@ -28,8 +28,7 @@ with sync_playwright() as p:
     # 1) Forged QR is rejected by the server, no booking made
     pg = b.new_page(viewport={"width": 390, "height": 844})
     fill_form(pg, "2027-01-20T11:00")
-    pg.set_input_files("#frontFile", "/tmp/aadhaar_front.jpg"); pg.wait_for_selector("#frontState img", timeout=15000)
-    pg.set_input_files("#backFile", "/tmp/qr_forged.png")
+    pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/qr_forged.png"])
     pg.wait_for_selector("#qrState.ok", timeout=30000)
     pg.set_input_files("#proofFile", "/tmp/aadhaar_front.jpg"); pg.wait_for_selector("#proofState img", timeout=15000)
     pg.click("#go")
@@ -43,9 +42,11 @@ with sync_playwright() as p:
     # 2) Not a QR at all
     pg = b.new_page(viewport={"width": 390, "height": 844})
     fill_form(pg, "2027-01-20T11:00")
-    pg.set_input_files("#frontFile", "/tmp/aadhaar_front.jpg"); pg.wait_for_selector("#frontState img", timeout=15000)
-    pg.set_input_files("#backFile", "/tmp/aadhaar_front.jpg")
-    pg.wait_for_selector(".qrstate.bad", timeout=30000)
+    pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/aadhaar_front.jpg"])
+    pg.wait_for_selector("#qrState.bad", timeout=30000)
+    pg.set_input_files("#aCam", "/tmp/qr_photo.jpg")   # a third file is refused
+    pg.wait_for_function("document.getElementById('qrState').textContent.includes('up to 2')", timeout=5000)
+    assert pg.locator("#aList .afile").count() == 2
     print("no-QR picture:", pg.text_content("#qrState").strip()[:80])
     assert pg.is_disabled("#go")
     pg.close()
@@ -58,17 +59,24 @@ with sync_playwright() as p:
         pg.on("pageerror", lambda e: errors.append(str(e)))
         fill_form(pg, start)
         assert pg.is_disabled("#go"), "button must stay off until the QR is added"
-        assert "Aadhaar front" in pg.text_content("#goHint"), pg.text_content("#goHint")
+        assert "your Aadhaar" in pg.text_content("#goHint"), pg.text_content("#goHint")
         assert pg.text_content("#tDel") == "Free", pg.text_content("#tDel")  # 1 week: delivery free
         pg.click("#p-3d")
         assert pg.text_content("#tDel") == "₹300", pg.text_content("#tDel")
         assert pg.text_content("#tTotal") == "₹5,450", pg.text_content("#tTotal")  # 2900+250+300+2000
         pg.screenshot(path=f"{OUT}/{name}-1-delivery.png", full_page=True)
         pg.click("#p-1w")
-        pg.set_input_files("#frontFile", "/tmp/aadhaar_front.jpg"); pg.wait_for_selector("#frontState img", timeout=15000)
-        assert "back photo" in pg.text_content("#goHint"), pg.text_content("#goHint")
-        pg.set_input_files("#backCam", "/tmp/qr_photo.jpg")
-        pg.wait_for_selector("#qrState.ok", timeout=30000)
+        if name == "mobile":
+            # Card photos: a PNG of the front and a JPEG of the back, chosen together
+            pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/qr_photo.jpg"])
+        else:
+            # e-Aadhaar PDF, password-protected
+            pg.set_input_files("#aFiles", "/tmp/eaadhaar.pdf")
+            pg.wait_for_selector("#pdfPass:not([hidden])", timeout=15000)
+            pg.fill("#pdfPassIn", "WRONG123"); pg.click("#pdfPassBtn")
+            pg.wait_for_function("document.getElementById('pdfPassLabel').textContent.includes(\"didn't work\")", timeout=15000)
+            pg.fill("#pdfPassIn", "ROHA1995"); pg.click("#pdfPassBtn")
+        pg.wait_for_selector("#qrState.ok", timeout=40000)
         pg.wait_for_selector("#proofNeed.ok", timeout=10000)   # address matches the Aadhaar
         # A different address makes the proof compulsory
         pg.fill("#address", "Flat 12, Marvel Bounty, Kondhwa Annex, Pune"); pg.fill("#pincode", "411048")

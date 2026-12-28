@@ -21,8 +21,9 @@ Customer's phone ──► Booking page (GitHub Pages, free)
   The server checks UIDAI's digital signature against UIDAI's own certificates (pinned in
   `supabase/functions/_shared/uidaiKeys.ts`), checks the customer is 18+, and flags if the mobile
   registered with Aadhaar or the name doesn't match what they typed (`id_phone_match`, `id_name_match`).
-- Customers upload Aadhaar front + back; the QR is read from those photos on their phone and checked
-  on the server. The photos are stored in the private `rental-docs` bucket (only you can see them).
+- Customers upload their Aadhaar in one field: up to 2 files (PDF, PNG or JPEG). e-Aadhaar PDFs are opened on
+  their phone (they type the PDF password) and turned into images; the QR is read on the phone and checked
+  on the server. Saved as `aadhaar-1.jpg` (and `aadhaar-2.jpg`). The photos are stored in the private `rental-docs` bucket (only you can see them).
 - The database can't be read from the internet: only the booking API can.
 - All keys live in Supabase secrets. Nothing secret is in this code.
 - Max 4 bookings per phone number per day.
