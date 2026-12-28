@@ -14,7 +14,9 @@ def fill_form(pg, start, selfie=True):
     pg.select_option("#gFree", "gta6")
     pg.click("#ho-both")
     d, t = start.split("T")
-    pg.fill("#startDate", d); pg.fill("#startTime", t)
+    pg.fill("#startDate", d)
+    if pg.is_visible("#slotSel"): pg.select_option("#slotSel", t)   # our delivery/collection: slots only
+    else: pg.fill("#startTime", t)
     pg.fill("#name", "Rohan Patil"); pg.fill("#phone", "98220 12345"); pg.fill("#email", "rohan@example.com")
     pg.fill("#altName", "Suresh Patil"); pg.fill("#altPhone", "98900 11122")
     pg.fill("#address", "B-402, Bellagio, Bhintade Nagar, Undri, Pune"); pg.fill("#pincode", "411060")
@@ -63,13 +65,15 @@ with sync_playwright() as p:
         assert pg.is_disabled("#go"), "button must stay off until the QR is added"
         assert "your Aadhaar" in pg.text_content("#goHint"), pg.text_content("#goHint")
         assert pg.text_content("#tDel") == "Free", pg.text_content("#tDel")  # 1 week: delivery free
-        # Delivery/collection only 10 AM to 1 PM
-        pg.fill("#startTime", "15:00")
-        assert "outside 10 AM to 1 PM" in pg.text_content("#hoHint"), pg.text_content("#hoHint")
-        assert "10 AM and 1 PM" in pg.text_content("#goHint"), pg.text_content("#goHint")
-        pg.click("#ho-self")
-        assert "outside" not in pg.text_content("#hoHint") and "Porter" in pg.text_content("#hoHint")
-        pg.click("#ho-both"); pg.fill("#startTime", start.split("T")[1])
+        # Our delivery/collection: only slots 10:00 AM to 1:00 PM, every 30 minutes
+        slots = pg.eval_on_selector_all("#slotSel option", "o => o.map(x => x.value).filter(Boolean)")
+        assert slots == ["10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00"], slots
+        assert pg.is_hidden("#startTime") and pg.text_content("#timeLabel") == "Delivery slot"
+        pg.click("#ho-self")   # self pick-up: any time
+        assert pg.is_visible("#startTime") and pg.is_hidden("#slotSel") and "Porter" in pg.text_content("#hoHint")
+        pg.fill("#startTime", "19:00"); pg.click("#ho-both")   # 7 PM isn't a slot: cleared, must choose again
+        assert pg.input_value("#slotSel") == "" and "start date and time" in pg.text_content("#goHint"), pg.text_content("#goHint")
+        pg.select_option("#slotSel", start.split("T")[1])
         # Weekly: second paid game at weekly price + 2 free-to-play
         pg.select_option("#gExtra", "tekken8"); pg.select_option("#gF1", "valorant"); pg.select_option("#gF2", "fortnite")
         assert pg.text_content("#tTotal") == "₹6,900", pg.text_content("#tTotal")   # 3900 + 700 + 300 + 2000

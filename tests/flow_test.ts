@@ -213,6 +213,8 @@ Deno.test("delivery and collection only 10 AM to 1 PM; other times self pick-up"
   assertEquals(late.status, 400); assert(String(late.body.error).includes("10 AM to 1 PM"));
   const early = await post(d, await startBody({ plan_id: "3d", handover: "collect", start_at: tomorrow("09:30"), address_proof: fakeJpeg() }));
   assertEquals(early.status, 400);
+  const odd = await post(d, await startBody({ plan_id: "24h", handover: "deliver", start_at: tomorrow("11:15"), address_proof: fakeJpeg() }));
+  assertEquals(odd.status, 400);
   const edge = await post(d, await startBody({ plan_id: "24h", handover: "both", start_at: tomorrow("13:00"), address_proof: fakeJpeg() }));
   assertEquals(edge.status, 200, JSON.stringify(edge.body));
   const self = await post(d, await startBody({ phone: "9876543210", plan_id: "24h", handover: "self", start_at: tomorrow("19:00"), address_proof: fakeJpeg() }));

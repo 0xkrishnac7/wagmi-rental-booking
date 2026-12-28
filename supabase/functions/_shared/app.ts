@@ -102,6 +102,8 @@ async function startAction(b: any, deps: Deps) {
   if (start.getTime() > now.getTime() + 60 * 24 * 3600_000) throw new UserError("You can book up to 60 days ahead.");
   const end = new Date(start.getTime() + q.plan.hours * 3600_000);
   const W = HANDOVER_WINDOW.label;
+  if (q.handover !== "self" && start.getUTCMinutes() % 30 !== 0)
+    throw new UserError(`For delivery or collection, pick one of our slots between ${W}.`);
   if ((q.handover === "deliver" || q.handover === "both") && !inHandoverWindow(start))
     throw new UserError(`We deliver every day between ${W}. Pick a start time in that window, or choose self pick-up (you can book a Porter).`);
   if ((q.handover === "collect" || q.handover === "both") && !inHandoverWindow(end))

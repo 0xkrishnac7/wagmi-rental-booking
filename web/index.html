@@ -213,6 +213,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           <div>
             <label class="f" for="startTime" id="timeLabel">Pick-up time</label>
             <input class="in" type="time" id="startTime" step="900" required>
+            <select class="in" id="slotSel" hidden></select>
           </div>
         </div>
         <label class="f">Return by</label>
@@ -402,6 +403,25 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   // We deliver/collect every day 10 AM to 1 PM (India time); other times are self pick-up / self drop.
   const needsWindow = (ho, leg) => ho === "both" || ho === leg;
   const inWin = (d) => { const w = state.win, m = d.getHours() * 60 + d.getMinutes(); return m >= w.from && m <= w.to; };
+  // Our delivery/collection: only the 10 AM to 1 PM slots, every 30 minutes, at least 1 hour from now.
+  let slotKey = "";
+  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const slotLabel = (m) => { const h = Math.floor(m / 60), h12 = ((h + 11) % 12) + 1; return `${h12}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+  function renderSlots() {
+    const useSlots = state.ho !== "self";
+    $("startTime").hidden = useSlots; $("slotSel").hidden = !useSlots;
+    $("timeLabel").htmlFor = useSlots ? "slotSel" : "startTime";
+    if (!useSlots) { slotKey = ""; return; }
+    const d = $("startDate").value, all = [];
+    for (let m = state.win.from; m <= state.win.to; m += 30) all.push(m);
+    const ok = all.filter((m) => !d || new Date(`${d}T${hhmm(m)}`).getTime() >= Date.now() + 60 * 60000);
+    if ($("startTime").value && !ok.some((m) => hhmm(m) === $("startTime").value)) $("startTime").value = "";
+    const cur = $("startTime").value, key = `${d}|${ok.join(",")}|${cur}`;
+    if (key === slotKey) return;
+    slotKey = key;
+    $("slotSel").innerHTML = `<option value="">${!d ? "Pick a date first" : ok.length ? "Choose a slot" : "No slots left on this date"}</option>`
+      + ok.map((m) => `<option value="${hhmm(m)}"${hhmm(m) === cur ? " selected" : ""}>${slotLabel(m)}</option>`).join("");
+  }
   const selfOnly = () => !!state.plan && state.plan.hours <= state.selfOnlyMax;
   function renderHandover() {
     if (selfOnly()) state.ho = "self";
@@ -415,7 +435,6 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     const st = startDate();
     const winNote = `We deliver and collect every day, ${esc(state.win.label)}. For other times, pick up and drop yourself.`;
     const winBad = st && state.ho !== "self" && ((needsWindow(state.ho, "deliver") && !inWin(st)) || (needsWindow(state.ho, "collect") && state.plan && !inWin(new Date(st.getTime() + state.plan.hours * 3600000))));
-    $("startTime").min = needsWindow(state.ho, "deliver") ? "10:00" : ""; $("startTime").max = needsWindow(state.ho, "deliver") ? "13:00" : "";
     const warn = winBad ? `<span class="warnline">⚠ Your time is outside ${esc(state.win.label)}. Pick a time in that window, or choose self pick-up.</span><br>` : "";
     const fees = winNote + "<br>" + (deliveryFree()
       ? '<span class="free">Free delivery and collection on 1 Week and 1 Month plans.</span>'
@@ -423,7 +442,9 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     $("hoHint").innerHTML = selfOnly()
       ? `${esc(state.plan.label)} is self pick-up only, from WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri.<br>${porter}`
       : warn + (state.ho === "both" ? fees : `${porter}<br>${fees}`);
-    $("timeLabel").textContent = state.ho === "deliver" || state.ho === "both" ? "Delivery time" : "Pick-up time";
+    renderSlots();
+    $("timeLabel").textContent = state.ho === "deliver" || state.ho === "both" ? "Delivery slot"
+      : state.ho === "collect" ? "Pick-up slot (we collect at this time on your return day)" : "Pick-up time";
   }
 
   // ---------- games: 1 paid game free; short plans 1 more game; week/month 1 more paid + 2 free-to-play ----------
@@ -894,6 +915,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   photoInput(["proofCam", "proofFile"], "proof", "proofState", "Address proof");
   $("consent").addEventListener("change", refresh);
   $("terms").addEventListener("change", refresh);
+  $("slotSel").addEventListener("change", (e) => { $("startTime").value = e.target.value; refresh(); });
 
   (async () => {
     setMinStart();
