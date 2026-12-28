@@ -9,6 +9,11 @@ KNOWN = {
     "00:57:3C:69:2C:F0:4F:BE:E1:13:AE:5F:D5:2F:2A:65:4D:36:1B:F8:EE:4D:06:C4:60:08:90:6B:36:DF:81:69": "uidai_offline_publickey_17022026 (to 2026-02-16)",
     "E0:F0:F8:69:D3:2E:FC:7E:80:FA:E2:22:37:17:A5:6D:CF:8B:61:6F:82:0B:54:2A:49:E5:BD:5A:BF:1C:0F:7D": "uidai_offline_publickey_26022021 (to 2024-02-27)",
     "FC:F3:1A:3F:89:21:16:15:EB:D5:D4:49:AC:33:D8:D3:81:F6:54:D2:E2:D1:50:37:D5:CC:8D:4A:EB:72:F8:36": "uidai_prod_cdup (to 2020-06-07)",
+    # The next two have no independently published fingerprint. Recorded from the files downloaded
+    # on 2026-12-28 over HTTPS from backend.uidai.gov.in (linked from uidai.gov.in/en/data-and-download);
+    # subject is UIDAI, issued by licensed Indian CAs ((n)Code Solutions, eMudhra).
+    "E0:F5:59:6D:2C:48:E1:9F:9C:C1:84:BC:CD:E7:12:9E:2D:89:87:F9:05:C7:3B:87:D1:85:1C:35:C6:22:D8:52": "uidai_offline_publickey_29032019 (to 2021-02-28)",
+    "49:E2:98:53:22:43:CE:28:E2:63:3A:7E:4F:40:3D:9C:A7:8C:BF:DA:8B:3B:BD:E7:03:24:83:72:73:BA:4D:31": "uidai_12_06_18 (Secure QR, to 2021-06-07)",
 }
 
 def run(args, data=None):
