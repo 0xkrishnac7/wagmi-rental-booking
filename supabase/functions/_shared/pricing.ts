@@ -21,13 +21,91 @@ export const PLANS: Plan[] = [
   { id: "1m",  label: "1 Month",  hours: 720, rent: 12000, deposit: 5000, note: "Just ₹400 / day" },
 ];
 
-export const INCLUDED = "PS5 + FC + 2 controllers";
+export const INCLUDED = "PS5 + 2 controllers + 1 game of your choice";
 
 // Add-ons: charged once per booking.
 export const ADDONS = {
   controller: { label: "Extra controller", price: 250, max: 2 }, // PS5 takes 4 in total
-  game:       { label: "Extra game",       price: 250, max: 3 },
 };
+
+// ---------------- Games (from "Paid Games Rental.xlsx", Dec 2026) ----------------
+// Paid games: price per booking by plan length. One paid game is free with every plan.
+export type GameTier = "short" | "week" | "month";
+export interface PaidGame { id: string; name: string; price: Record<GameTier, number> }
+const g = (id: string, name: string, short: number, week: number, month: number): PaidGame =>
+  ({ id, name, price: { short, week, month } });
+export const PAID_GAMES: PaidGame[] = [
+  g("gta6", "GTA VI", 250, 700, 1000),
+  g("fc27", "FC 27", 250, 700, 1000),
+  g("wwe2k26", "WWE 2K26", 250, 700, 1000),
+  g("tekken8", "Tekken 8", 150, 300, 700),
+  g("rdr2", "Red Dead Redemption 2", 100, 250, 500),
+  g("gt7", "Gran Turismo 7", 100, 250, 500),
+  g("crew", "The Crew Motorfest", 150, 350, 700),
+  g("yotei", "Ghost of Yotei", 250, 700, 1000),
+  g("tlou1", "The Last of Us Remastered", 100, 250, 500),
+  g("tlou2", "The Last of Us Part II", 100, 250, 500),
+  g("bo6", "Call of Duty: Black Ops 6", 250, 700, 1000),
+  g("f126", "F1 26", 250, 700, 1000),
+  g("mk1", "Mortal Kombat 1", 100, 250, 500),
+  g("wukong", "Black Myth: Wukong", 250, 700, 1000),
+  g("gta5", "GTA V", 100, 250, 500),
+  g("cricket26", "Cricket 26", 250, 700, 1000),
+  g("gowr", "God of War Ragnarök", 150, 350, 700),
+  g("spidey2", "Marvel's Spider-Man 2", 250, 700, 1000),
+  g("milesm", "Spider-Man: Miles Morales", 150, 350, 700),
+  g("acshadows", "Assassin's Creed Shadows", 100, 250, 500),
+];
+// Free-to-play games, by category.
+export const FREE_GAMES: { group: string; games: { id: string; name: string }[] }[] = [
+  { group: "Shooters", games: [["valorant", "Valorant"], ["fortnite", "Fortnite"], ["rivals", "Marvel Rivals"], ["warzone", "Call of Duty: Warzone"], ["apex", "Apex Legends"], ["overwatch", "Overwatch"], ["finals", "The Finals"], ["deltaforce", "Delta Force"], ["pubg", "PUBG: Battlegrounds"], ["warframe", "Warframe"]] },
+  { group: "RPG and open world", games: [["genshin", "Genshin Impact"], ["wuwa", "Wuthering Waves"], ["wwm", "Where Winds Meet"], ["hsr", "Honkai: Star Rail"], ["zzz", "Zenless Zone Zero"], ["nikki", "Infinity Nikki"], ["poe", "Path of Exile"], ["dcuo", "DC Universe Online"], ["watchdogs", "Watch Dogs"]] },
+  { group: "Racing and vehicles", games: [["asphalt", "Asphalt Legends"], ["speedstorm", "Disney Speedstorm"], ["pcars", "Project CARS"], ["warthunder", "War Thunder"], ["wot", "World of Tanks"]] },
+  { group: "Sports and wrestling", games: [["rl", "Rocket League"], ["efootball", "eFootball"], ["fc25", "EA Sports FC 25"], ["nba2k15", "NBA 2K15"], ["wwe2k16", "WWE 2K16"], ["wwe2k20", "WWE 2K20"], ["wwe2k25", "WWE 2K25"]] },
+  { group: "Fighting", games: [["tekken7", "Tekken 7"], ["brawlhalla", "Brawlhalla"]] },
+  { group: "Casual and party", games: [["astro", "Astro's Playroom"], ["fallguys", "Fall Guys"], ["stumble", "Stumble Guys"], ["roblox", "Roblox"], ["sims4", "The Sims 4"], ["yugioh", "Yu-Gi-Oh! Master Duel"]] },
+].map((c) => ({ group: c.group, games: (c.games as string[][]).map(([id, name]) => ({ id, name })) }));
+
+export function gameTier(planHours: number): GameTier {
+  return planHours >= 720 ? "month" : planHours >= 168 ? "week" : "short";
+}
+/** How many games each plan can take. Short plans: 1 free paid game + 1 more (paid or free-to-play).
+ *  Week / month: 1 free paid game + 1 more paid game + up to 2 free-to-play games. */
+export function gameRules(planHours: number) {
+  return planHours >= 168
+    ? { maxTotal: 4, maxPaid: 2, maxF2P: 2 }
+    : { maxTotal: 2, maxPaid: 2, maxF2P: 1 };
+}
+export interface GamePick { free: string; extra?: string | null; f2p?: string[] }
+export interface GameLine { id: string; name: string; kind: "included" | "paid" | "f2p"; price: number }
+
+export function priceGames(planHours: number, pick: GamePick | undefined): { lines: GameLine[]; total: number } {
+  if (!pick || !pick.free) throw new UserError("Choose your free game.");
+  const tier = gameTier(planHours), rules = gameRules(planHours);
+  const paid = (id: string) => PAID_GAMES.find((x) => x.id === id);
+  const f2pName = (id: string) => FREE_GAMES.flatMap((c) => c.games).find((x) => x.id === id)?.name;
+  const free = paid(pick.free);
+  if (!free) throw new UserError("Choose your free game from the list.");
+  const lines: GameLine[] = [{ id: free.id, name: free.name, kind: "included", price: 0 }];
+  const f2p = [...new Set((pick.f2p ?? []).filter(Boolean))];
+  if (pick.extra) {
+    const x = paid(pick.extra);
+    if (x) lines.push({ id: x.id, name: x.name, kind: "paid", price: x.price[tier] });
+    else if (f2pName(pick.extra) && rules.maxTotal === 2) f2p.unshift(pick.extra); // short plans: 2nd game may be free-to-play
+    else throw new UserError("Choose your extra game from the list.");
+  }
+  for (const id of f2p) {
+    const name = f2pName(id);
+    if (!name) throw new UserError("Choose free-to-play games from the list.");
+    lines.push({ id, name, kind: "f2p", price: 0 });
+  }
+  const ids = lines.map((l) => l.id);
+  if (new Set(ids).size !== ids.length) throw new UserError("Pick different games.");
+  if (lines.length > rules.maxTotal) throw new UserError(`This plan includes up to ${rules.maxTotal} games.`);
+  if (lines.filter((l) => l.kind !== "f2p").length > rules.maxPaid) throw new UserError(`Up to ${rules.maxPaid} paid games on this plan.`);
+  if (lines.filter((l) => l.kind === "f2p").length > rules.maxF2P) throw new UserError(`Up to ${rules.maxF2P} free-to-play games on this plan.`);
+  return { lines, total: lines.reduce((n, l) => n + l.price, 0) };
+}
 
 // Pick-up or delivery. Free for plans of a week or more.
 export type HandoverId = "self" | "deliver" | "collect" | "both";
@@ -53,26 +131,28 @@ export interface Quote {
   extraControllers: number;
   extraGames: number;
   handover: HandoverId;
+  games: GameLine[];
   rent: number;
-  addons: number;
+  addons: number;   // extra controllers + paid games
   delivery: number;
   deposit: number;
   total: number;
   totalPaise: number;
 }
 
-export function quote(planId: string, extraControllers: number, extraGames: number, handover: string = "self"): Quote {
+export function quote(planId: string, extraControllers: number, handover: string = "self", games?: GamePick): Quote {
   const plan = getPlan(planId);
   if (!plan) throw new UserError("Pick a plan.");
   const c = toCount(extraControllers, ADDONS.controller.max, "extra controllers");
-  const g = toCount(extraGames, ADDONS.game.max, "extra games");
   if (!HANDOVER.some((h) => h.id === handover)) throw new UserError("Choose pick-up or delivery.");
   const h = handover as HandoverId;
-  const addons = c * ADDONS.controller.price + g * ADDONS.game.price;
+  const gp = priceGames(plan.hours, games);
+  const g = gp.lines.filter((l) => l.kind === "paid").length;
+  const addons = c * ADDONS.controller.price + gp.total;
   const delivery = handoverFee(plan.hours, h);
   const total = plan.rent + addons + delivery + plan.deposit;
   return {
-    plan, extraControllers: c, extraGames: g, handover: h,
+    plan, extraControllers: c, extraGames: g, handover: h, games: gp.lines,
     rent: plan.rent, addons, delivery, deposit: plan.deposit, total, totalPaise: total * 100,
   };
 }

@@ -117,6 +117,9 @@ details.terms ul{padding-left:18px;margin:8px 0}
 .opt input:checked + label{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
 .opt input:focus-visible + label{outline:2px solid #fff;outline-offset:2px}
 .free{color:var(--ok)}
+select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 52%,calc(100% - 12px) 52%;background-size:6px 6px;background-repeat:no-repeat;padding-right:34px}
+.games{margin-top:6px}
+.games .gnote{font-size:.85rem;color:var(--muted);margin:6px 0 0}
 textarea.in{min-height:84px;resize:vertical;font:500 1rem var(--body)}
 .thumb{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.9rem;color:var(--ok)}
 .thumb img{width:56px;height:56px;object-fit:cover;border-radius:3px;border:1px solid var(--line)}
@@ -168,7 +171,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   </header>
 
   <h1>Book a PS5<br><span class="band"><span>for home</span></span></h1>
-  <p class="lede">Pick a plan, upload your Aadhaar and pay online. Then pick up your PS5 from WAGMI Gaming, Undri. <b>Every plan comes with a PS5, FC and 2 controllers.</b></p>
+  <p class="lede">Pick a plan, upload your Aadhaar and pay online. Then pick up your PS5 from WAGMI Gaming, Undri. <b>Every plan comes with a PS5, 2 controllers and 1 game of your choice.</b></p>
 
   <div id="paused" class="notice paused" hidden>Online booking is paused right now. Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> to book.</div>
 
@@ -181,9 +184,11 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         <div class="plans" id="plans" role="radiogroup" aria-label="Rental plan"></div>
         <p class="incl" id="incl"></p>
         <div class="row" id="addons"></div>
-        <div id="gamesNoteWrap" hidden>
-          <label class="f" for="gamesNote">Which extra games?</label>
-          <input class="in" id="gamesNote" maxlength="120" placeholder="e.g. Tekken 8, GT7">
+        <div class="games" id="games">
+          <label class="f" for="gFree">Your free game (included)</label>
+          <select class="in" id="gFree"></select>
+          <div id="gMore"></div>
+          <p class="gnote" id="gRule"></p>
         </div>
         <label class="f" id="hoLabel">Pick-up or delivery</label>
         <div class="opts" id="handover" role="radiogroup" aria-labelledby="hoLabel"></div>
@@ -286,7 +291,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         <div class="body">
           <div class="when" id="tWhen">Pick a plan and start time</div>
           <div class="line"><span id="tPlan">Plan</span><span id="tRent">–</span></div>
-          <div class="line" id="tAddRow" hidden><span>Add-ons</span><span id="tAdd">–</span></div>
+          <div class="line" id="tAddRow" hidden><span id="tAddLabel">Add-ons</span><span id="tAdd">–</span></div>
+          <div class="when" id="tGames" hidden></div>
           <div class="line" id="tDelRow" hidden><span id="tDelLabel">Delivery</span><span id="tDel">–</span></div>
           <div class="line"><span>Security deposit (refundable)</span><span id="tDep">–</span></div>
           <div class="line total"><span>Pay now</span><span id="tTotal">–</span></div>
@@ -314,7 +320,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, proofRequired: null, addrKey: "" };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -346,7 +352,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     document.querySelectorAll('input[name=plan]').forEach((el) =>
       el.addEventListener("change", () => { state.plan = state.plans.find((p) => p.id === el.value); refresh(); }));
     const a = state.addons;
-    $("addons").innerHTML = [["c", a.controller], ["g", a.game]].map(([k, x]) => `
+    $("addons").innerHTML = [["c", a.controller]].map(([k, x]) => `
       <div class="addon"><div>${x.label}<small>+${inr(x.price)} each</small></div>
         <div class="stepper">
           <button type="button" data-k="${k}" data-d="-1" aria-label="Fewer ${x.label.toLowerCase()}s">−</button>
@@ -355,7 +361,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         </div></div>`).join("");
     $("addons").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
-      const k = b.dataset.k, max = k === "c" ? a.controller.max : a.game.max;
+      const k = b.dataset.k, max = a.controller.max;
       state[k] = Math.min(max, Math.max(0, state[k] + Number(b.dataset.d))); refresh();
     });
   }
@@ -383,9 +389,64 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     $("timeLabel").textContent = state.ho === "deliver" || state.ho === "both" ? "Delivery time" : "Pick-up time";
   }
 
+  // ---------- games: 1 paid game free; short plans 1 more game; week/month 1 more paid + 2 free-to-play ----------
+  const tierOf = () => !state.plan ? "short" : state.plan.hours >= 720 ? "month" : state.plan.hours >= 168 ? "week" : "short";
+  const longPlan = () => state.plan && state.plan.hours >= 168;
+  const paidGame = (id) => state.catalog.paid.find((g) => g.id === id);
+  const f2pGame = (id) => state.catalog.free.flatMap((c) => c.games).find((g) => g.id === id);
+  function gamesFee() { const x = paidGame(state.gp.extra); return x ? x.price[tierOf()] : 0; }
+  function gamePick() {
+    const p = { free: state.gp.free, extra: state.gp.extra || null, f2p: [] };
+    if (longPlan()) p.f2p = [state.gp.f1, state.gp.f2].filter(Boolean);
+    return p;
+  }
+  const opt = (id, label, sel) => `<option value="${id}"${id === sel ? " selected" : ""}>${esc(label)}</option>`;
+  const taken = (except) => Object.entries(state.gp).filter(([k, v]) => k !== except && v).map(([, v]) => v);
+  function paidOptions(sel, except, withPrice) {
+    const t = tierOf(), used = taken(except);
+    return state.catalog.paid.filter((g) => !used.includes(g.id))
+      .map((g) => opt(g.id, withPrice ? `${g.name}  (+₹${g.price[t].toLocaleString("en-IN")})` : g.name, sel)).join("");
+  }
+  function f2pOptions(sel, except) {
+    const used = taken(except);
+    return state.catalog.free.map((c) => `<optgroup label="Free-to-play: ${esc(c.group)}">` +
+      c.games.filter((g) => !used.includes(g.id)).map((g) => opt(g.id, `${g.name}  (free)`, sel)).join("") + "</optgroup>").join("");
+  }
+  let gamesShape = "";
+  function renderGames() {
+    if (!state.catalog.paid.length) return;
+    const t = tierOf(), long = longPlan();
+    // Drop picks that don't fit the current plan
+    if (!long) { if (state.gp.extra && !paidGame(state.gp.extra) && !f2pGame(state.gp.extra)) state.gp.extra = ""; state.gp.f1 = state.gp.f2 = ""; }
+    if (long && state.gp.extra && !paidGame(state.gp.extra)) { if (!state.gp.f1) state.gp.f1 = state.gp.extra; state.gp.extra = ""; }
+    const shape = [t, long, JSON.stringify(state.gp)].join("|");
+    if (shape === gamesShape) return;
+    gamesShape = shape;
+    $("gFree").innerHTML = opt("", "Choose a game", state.gp.free) + paidOptions(state.gp.free, "free", false);
+    if (!long) {
+      $("gMore").innerHTML = `<label class="f" for="gExtra">Second game (optional)</label>
+        <select class="in" id="gExtra">${opt("", "No second game", state.gp.extra)}
+          <optgroup label="Paid games (up to 3 days price)">${paidOptions(state.gp.extra, "extra", true)}</optgroup>
+          ${f2pOptions(state.gp.extra, "extra")}</select>`;
+      $("gRule").textContent = state.plan ? "This plan: up to 2 games. The first one is free." : "Pick a plan to see game prices.";
+    } else {
+      $("gMore").innerHTML = `<label class="f" for="gExtra">Second paid game (optional)</label>
+        <select class="in" id="gExtra">${opt("", "No second paid game", state.gp.extra)}${paidOptions(state.gp.extra, "extra", true)}</select>
+        <div class="two">
+          <div><label class="f" for="gF1">Free-to-play game (optional)</label><select class="in" id="gF1">${opt("", "None", state.gp.f1)}${f2pOptions(state.gp.f1, "f1")}</select></div>
+          <div><label class="f" for="gF2">Another free-to-play game (optional)</label><select class="in" id="gF2">${opt("", "None", state.gp.f2)}${f2pOptions(state.gp.f2, "f2")}</select></div>
+        </div>`;
+      $("gRule").textContent = `${state.plan.label}: up to 4 games: 2 paid (the first is free) and 2 free-to-play.`;
+    }
+  }
+  $("games").addEventListener("change", (e) => {
+    const map = { gFree: "free", gExtra: "extra", gF1: "f1", gF2: "f2" };
+    if (map[e.target.id]) { state.gp[map[e.target.id]] = e.target.value; refresh(); }
+  });
+
   function quote() {
     if (!state.plan) return null;
-    const add = state.c * state.addons.controller.price + state.g * state.addons.game.price;
+    const add = state.c * state.addons.controller.price + gamesFee();
     const del = hoFee(state.ho);
     return { rent: state.plan.rent, add, del, dep: state.plan.deposit, total: state.plan.rent + add + del + state.plan.deposit };
   }
@@ -393,12 +454,12 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   function refresh() {
     const b = state.booking;
     const q = b ? { rent: b.rent, add: b.addons, del: b.delivery, dep: b.deposit, total: b.total } : quote();
-    if (!b) { renderHandover(); $("gamesNoteWrap").hidden = state.g === 0; scheduleAddressCheck(); }
+    if (!b) { renderHandover(); renderGames(); scheduleAddressCheck(); }
     document.querySelectorAll(".stepper button").forEach((btn) => {
-      const k = btn.dataset.k, max = k === "c" ? state.addons.controller.max : state.addons.game.max;
+      const k = btn.dataset.k, max = state.addons.controller.max;
       btn.disabled = !!b || (btn.dataset.d === "-1" ? state[k] <= 0 : state[k] >= max);
     });
-    if ($("o-c")) { $("o-c").textContent = b ? b.extra_controllers : state.c; $("o-g").textContent = b ? b.extra_games : state.g; }
+    if ($("o-c")) { $("o-c").textContent = b ? b.extra_controllers : state.c; }
     const s = b ? new Date(b.start_at) : startDate();
     const planLabel = b ? b.plan.label : state.plan?.label;
     const hours = b ? null : state.plan?.hours;
@@ -409,6 +470,14 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     $("tRent").textContent = q ? inr(q.rent) : "–";
     $("tAddRow").hidden = !(q && q.add);
     $("tAdd").textContent = q ? inr(q.add) : "–";
+    const gl = b ? (b.games || []) : (() => {
+      const out = []; const f = paidGame(state.gp.free); if (f) out.push({ name: f.name, kind: "included" });
+      const x = paidGame(state.gp.extra) || f2pGame(state.gp.extra); if (x) out.push({ name: x.name, kind: paidGame(state.gp.extra) ? "paid" : "f2p", price: gamesFee() });
+      if (longPlan()) [state.gp.f1, state.gp.f2].map(f2pGame).filter(Boolean).forEach((g) => out.push({ name: g.name, kind: "f2p" }));
+      return out; })();
+    $("tGames").hidden = !gl.length;
+    $("tGames").innerHTML = gl.length ? "🎮 " + gl.map((g) => `${esc(g.name)}${g.kind === "included" ? " (free)" : g.kind === "paid" ? ` (+${inr(g.price)})` : ""}`).join(", ") : "";
+    $("tAddLabel").textContent = "Extra controller / games";
     const ho = b ? b.handover : state.ho;
     $("tDelRow").hidden = !q || ho === "self";
     $("tDelLabel").textContent = ho === "both" ? "Delivery + collection" : ho === "collect" ? "Collection" : "Delivery";
@@ -474,7 +543,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!state.plan) return "a plan";
     if (!s) return "start date and time";
     if (s.getTime() < Date.now() + 60 * 60000) return "a start time at least 1 hour from now";
-    if (state.g > 0 && $("gamesNote").value.trim().length < 2) return "which extra games";
+    if (!state.gp.free) return "your free game";
     if ($("name").value.trim().length < 2) return "your name";
     if (!/^[6-9]\d{9}$/.test(phoneDigits())) return "your mobile number";
     if ($("altName").value.trim().length < 2) return "alternate contact's name";
@@ -501,9 +570,9 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     const b = state.booking, pk = $("picked");
     pk.hidden = !(lock && b);
     if (lock && b) {
-      const extras = [b.extra_controllers && `${b.extra_controllers} extra controller${b.extra_controllers > 1 ? "s" : ""}`,
-                      b.extra_games && `${b.extra_games} extra game${b.extra_games > 1 ? "s" : ""}`].filter(Boolean).join(", ");
-      pk.innerHTML = `<b>${esc(b.plan.label)}</b>${extras ? " + " + extras : ""}. Starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.`;
+      const extras = b.extra_controllers ? ` + ${b.extra_controllers} extra controller${b.extra_controllers > 1 ? "s" : ""}` : "";
+      const gl = (b.games || []).map((x) => esc(x.name)).join(", ");
+      pk.innerHTML = `<b>${esc(b.plan.label)}</b>${extras}${gl ? `. Games: ${gl}` : ""}. Starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.`;
     }
   }
   function renderBooking() {
@@ -533,6 +602,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       <h2 style="justify-content:center"><span class="n" style="background:var(--ok);color:#06160c">✓</span>You're booked</h2>
       <div class="ref">${esc(b.ref)}</div>
       <p><b>${esc(b.plan.label)}</b> · starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.</p>
+      ${(b.games || []).length ? `<p>Games: ${b.games.map((g) => esc(g.name)).join(", ")}</p>` : ""}
       <p>Paid ${inr(b.total)}, including the ${inr(b.deposit)} refundable deposit. ${b.handover === "deliver" || b.handover === "both"
         ? "We'll deliver to the address you gave and call before we arrive. Keep your Aadhaar handy."
         : "Bring your Aadhaar to pick-up at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri."}</p>
@@ -561,10 +631,10 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       if (!b) {
         busy(true, "Checking your Aadhaar");
         const r = await call("start", {
-          plan_id: state.plan.id, extra_controllers: state.c, extra_games: state.g,
+          plan_id: state.plan.id, extra_controllers: state.c, games: gamePick(),
           start_at: startDate().toISOString(), name: $("name").value, phone: $("phone").value,
           email: $("email").value, consent: $("consent").checked, qr: state.qr,
-          handover: state.ho, extra_games_note: state.g > 0 ? $("gamesNote").value : "",
+          handover: state.ho,
           alt_name: $("altName").value, alt_phone: $("altPhone").value,
           address: $("address").value, pincode: $("pincode").value,
           selfie: state.selfie, address_proof: state.proof,
@@ -748,7 +818,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   $("pdfPassIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); unlockPdf(); } });
 
   // ---------- start ----------
-  ["name", "phone", "email", "consent", "startDate", "startTime", "altName", "altPhone", "address", "pincode", "gamesNote"]
+  ["name", "phone", "email", "consent", "startDate", "startTime", "altName", "altPhone", "address", "pincode"]
     .forEach((id) => $(id).addEventListener("input", refresh));
   $("handover").addEventListener("change", (e) => { if (e.target.name === "ho") { state.ho = e.target.value; refresh(); } });
 
@@ -793,6 +863,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       const p = await call("plans");
       state.plans = p.plans; state.addons = p.addons;
       state.handover = p.handover || []; state.freeFrom = p.free_delivery_from_hours || 168;
+      state.catalog = p.games || { paid: [], free: [] };
       $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000 (₹5,000 for 1 month), refunded when you return it.`;
       renderPlans();
       if (!p.open) { $("paused").hidden = false; $("app").hidden = true; return; }

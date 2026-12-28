@@ -4,7 +4,8 @@
 //   status         → booking summary (to resume a booking)
 //   create_order   → Razorpay order for rent + add-ons + deposit (amount worked out here)
 //   verify_payment → checks Razorpay's signature and payment, marks the booking paid
-import { ADDONS, FREE_DELIVERY_FROM_HOURS, HANDOVER, INCLUDED, PLANS, getPlan, quote, UserError } from "./pricing.ts";
+import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
+import type { GamePick } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
 import { ageFrom, Env, Razorpay } from "./providers.ts";
 import { addressCheck, formatQrAddress, parseSecureQr, phoneMatches, QrError, verifyUidaiSignature } from "./aadhaarQr.ts";
@@ -55,6 +56,7 @@ async function plansAction({ db }: Deps) {
   const s = await db.settings();
   return {
     open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS,
+    games: { paid: PAID_GAMES, free: FREE_GAMES },
     handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS,
   };
 }
@@ -65,7 +67,7 @@ async function startAction(b: any, deps: Deps) {
   const s = await db.settings();
   if (s.bookings_open === "false") throw new UserError(`Online bookings are paused right now. ${CALL}`);
 
-  const q = quote(b.plan_id, b.extra_controllers, b.extra_games, b.handover);
+  const q = quote(b.plan_id, b.extra_controllers, b.handover, cleanPick(b.games));
   const typedName = String(b.name ?? "").trim().replace(/\s+/g, " ");
   if (typedName.length < 2 || typedName.length > 60) throw new UserError("Enter your full name.");
   const phone = normalisePhone(b.phone);
@@ -80,8 +82,7 @@ async function startAction(b: any, deps: Deps) {
   if (address.length < 10) throw new UserError("Add your current address.");
   const pincode = String(b.pincode ?? "").trim();
   if (!/^[1-9]\d{5}$/.test(pincode)) throw new UserError("Enter a 6-digit pincode.");
-  const gamesNote = cleanText(b.extra_games_note, 120);
-  if (q.extraGames > 0 && gamesNote.length < 2) throw new UserError("Tell us which extra games you want.");
+  const gamesNote = q.games.map((l) => l.name + (l.kind === "included" ? " (free)" : l.kind === "f2p" ? " (free-to-play)" : ` (+₹${l.price})`)).join(", ");
   const selfie = jpegFrom(b.selfie, "photo of you");
   if (!selfie) throw new UserError("Add a clear photo of yourself.");
   const addressProof = jpegFrom(b.address_proof, "address proof");
@@ -121,6 +122,7 @@ async function startAction(b: any, deps: Deps) {
   const row = await db.insert({
     ref, access_token: randomToken(), status: "verified",
     plan_id: q.plan.id, extra_controllers: q.extraControllers, extra_games: q.extraGames,
+    games: q.games, games_inr: q.games.reduce((n, l) => n + l.price, 0),
     start_at: start.toISOString(), end_at: end.toISOString(),
     customer_name: typedName, phone, email: email || null,
     alt_contact_name: altName, alt_contact_phone: altPhone, address, pincode,
@@ -178,7 +180,7 @@ async function createOrderAction(b: any, deps: Deps) {
   if (!["verified", "payment_pending"].includes(row.status)) throw new UserError("Please finish the ID check first.");
 
   // Re-quote on the server. Never trust an amount from the browser.
-  const q = quote(row.plan_id, row.extra_controllers, row.extra_games, row.handover ?? "self");
+  const q = quote(row.plan_id, row.extra_controllers, row.handover ?? "self", pickFromLines(row.games));
   const s = await db.settings();
   await assertAvailable(db, s, row.start_at, row.end_at, row.id);
 
@@ -256,6 +258,17 @@ function normalisePhone(v: unknown, whose = "your"): string {
   return d;
 }
 
+function cleanPick(v: any): GamePick {
+  const id = (x: unknown) => (typeof x === "string" && /^[a-z0-9]{2,20}$/.test(x) ? x : "");
+  return { free: id(v?.free), extra: id(v?.extra) || null, f2p: Array.isArray(v?.f2p) ? v.f2p.map(id).filter(Boolean).slice(0, 3) : [] };
+}
+/** Rebuilds the customer's pick from the stored game lines (to re-price at payment time). */
+function pickFromLines(lines: any[] | null): GamePick {
+  const l = lines ?? [];
+  return { free: l.find((x) => x.kind === "included")?.id ?? "", extra: l.find((x) => x.kind === "paid")?.id ?? null,
+    f2p: l.filter((x) => x.kind === "f2p").map((x) => x.id) };
+}
+
 function cleanText(v: unknown, max: number): string {
   return String(v ?? "").replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
@@ -278,6 +291,7 @@ function publicView(row: Booking) {
     id: row.id, ref: row.ref, status: row.status,
     plan: plan ? { id: plan.id, label: plan.label } : null,
     extra_controllers: row.extra_controllers, extra_games: row.extra_games,
+    games: (row.games ?? []).map((l: any) => ({ name: l.name, kind: l.kind, price: l.price })),
     start_at: row.start_at, end_at: row.end_at,
     name: row.id_name || row.customer_name, phone: row.phone,
     id_verified: ["verified", "payment_pending", "paid", "active", "returned"].includes(row.status),

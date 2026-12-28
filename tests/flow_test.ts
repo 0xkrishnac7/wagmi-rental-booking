@@ -1,6 +1,6 @@
 // End-to-end test of the booking flow with an in-memory database, fake Razorpay
 // and Aadhaar Secure QRs signed with a test key.
-import { ok as assert, deepStrictEqual as assertEquals } from "node:assert";
+import { ok as assert, deepStrictEqual as assertEquals, throws as assertThrows } from "node:assert";
 import { handle, namesMatch } from "../supabase/functions/_shared/app.ts";
 import { handleWebhook } from "../supabase/functions/_shared/webhook.ts";
 import { Razorpay, ageFrom } from "../supabase/functions/_shared/providers.ts";
@@ -61,24 +61,46 @@ const post = (d: ReturnType<typeof deps>, body: unknown) =>
 const tomorrow = () => new Date(Date.now() + 24 * 3600_000).toISOString();
 const adult = { version: "V2" as const, name: "Rohan Patil", dob: "02-02-1995", mobile: "9822012345" };
 const startBody = async (over: Record<string, unknown> = {}, id = adult) => ({
-  action: "start", plan_id: "3d", extra_controllers: 1, extra_games: 0, start_at: tomorrow(),
+  action: "start", plan_id: "3d", extra_controllers: 1, games: { free: "gta6" }, start_at: tomorrow(),
   name: "Rohan Patil", phone: "+91 98220 12345", email: "rohan@example.com", consent: true,
   alt_name: "Suresh Patil", alt_phone: "9890011122", address: "B-402, Bellagio, Bhintade Nagar, Undri, Pune", pincode: "411060",
   handover: "self", selfie: fakeJpeg(), aadhaar_docs: [fakeJpeg(), fakeJpeg()], qr: await makeQr(id, privateKey), ...over,
 });
 
 Deno.test("prices match the poster", () => {
-  assertEquals(quote("12h", 0, 0).total, 800 + 2000);
-  assertEquals(quote("24h", 0, 0).total, 1200 + 2000);
-  assertEquals(quote("3d", 1, 0).total, 2900 + 250 + 2000);
-  assertEquals(quote("1w", 1, 1).total, 3900 + 500 + 2000);
-  assertEquals(quote("1m", 0, 0).total, 12000 + 5000);
+  const G = { free: "gta6" };
+  assertEquals(quote("12h", 0, "self", G).total, 800 + 2000);
+  assertEquals(quote("24h", 0, "self", G).total, 1200 + 2000);
+  assertEquals(quote("3d", 1, "self", G).total, 2900 + 250 + 2000);
+  assertEquals(quote("1m", 0, "self", G).total, 12000 + 5000);
   // Delivery: ₹200 one side, ₹300 both, free for a week or more
-  assertEquals(quote("12h", 0, 0, "deliver").total, 800 + 200 + 2000);
-  assertEquals(quote("24h", 0, 0, "collect").delivery, 200);
-  assertEquals(quote("3d", 1, 0, "both").total, 2900 + 250 + 300 + 2000);
-  assertEquals(quote("1w", 0, 0, "both").delivery, 0);
-  assertEquals(quote("1m", 0, 0, "deliver").delivery, 0);
+  assertEquals(quote("12h", 0, "deliver", G).total, 800 + 200 + 2000);
+  assertEquals(quote("24h", 0, "collect", G).delivery, 200);
+  assertEquals(quote("3d", 1, "both", G).total, 2900 + 250 + 300 + 2000);
+  assertEquals(quote("1w", 0, "both", G).delivery, 0);
+  assertEquals(quote("1m", 0, "deliver", G).delivery, 0);
+});
+
+Deno.test("games: 1 paid game free; short plans up to 2 games, week/month up to 2 paid + 2 free-to-play", () => {
+  // Short plan: free game + a second paid game at the "up to 3 days" price
+  const a = quote("3d", 0, "self", { free: "gta6", extra: "fc27" });
+  assertEquals(a.addons, 250); assertEquals(a.total, 2900 + 250 + 2000);
+  assertEquals(a.games.map((l) => l.kind), ["included", "paid"]);
+  // Short plan: second game can be free-to-play instead
+  assertEquals(quote("24h", 0, "self", { free: "rdr2", extra: "valorant" }).addons, 0);
+  // Short plan: only 2 games
+  assertThrows(() => quote("12h", 0, "self", { free: "gta6", extra: "fc27", f2p: ["fortnite"] }));
+  // Weekly: extra paid game at weekly price + 2 free-to-play
+  const w = quote("1w", 1, "self", { free: "gta6", extra: "tekken8", f2p: ["valorant", "fortnite"] });
+  assertEquals(w.addons, 250 + 300); assertEquals(w.games.length, 4);
+  // Monthly price tier
+  assertEquals(quote("1m", 0, "self", { free: "gta6", extra: "spidey2" }).addons, 1000);
+  // Limits and validation
+  assertThrows(() => quote("1w", 0, "self", { free: "gta6", f2p: ["valorant", "fortnite", "apex"] }));
+  assertThrows(() => quote("1w", 0, "self", { free: "gta6", extra: "gta6" }));        // same game twice
+  assertThrows(() => quote("1w", 0, "self", { free: "valorant" }));                  // free game must be a paid title
+  assertThrows(() => quote("1w", 0, "self", { free: "" }));                          // free game is required
+  assertThrows(() => quote("1w", 0, "self", { free: "gta6", extra: "minecraft" }));  // not in the list
 });
 
 Deno.test("QR decode: V2 and legacy layouts, signature, phone match", async () => {
@@ -116,6 +138,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_phone_match, true); assertEquals(row.id_name_match, true); assertEquals(row.id_address_match, true);
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
+  assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
@@ -235,7 +258,8 @@ Deno.test("form checks", async () => {
   assertEquals((await post(d, await startBody({ pincode: "4110" }))).status, 400);
   assertEquals((await post(d, await startBody({ address: "Pune" }))).status, 400);
   assertEquals((await post(d, await startBody({ handover: "drone" }))).status, 400);
-  assertEquals((await post(d, await startBody({ extra_games: 1, extra_games_note: "" }))).status, 400);
+  assertEquals((await post(d, await startBody({ games: {} }))).status, 400);
+  assertEquals((await post(d, await startBody({ games: { free: "gta6", extra: "fc27", f2p: ["fortnite"] } }))).status, 400);
   assertEquals((await post(d, await startBody({ consent: false }))).status, 400);
   assertEquals((await post(d, await startBody({ phone: "12345" }))).status, 400);
   assertEquals((await post(d, await startBody({ plan_id: "free" }))).status, 400);

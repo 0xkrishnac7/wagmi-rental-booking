@@ -11,6 +11,7 @@ def fill_form(pg, start, selfie=True):
     pg.goto(URL); pg.wait_for_selector("#p-3d")
     pg.click("#p-1w")
     pg.click("button[data-k=c][data-d='1']")
+    pg.select_option("#gFree", "gta6")
     pg.click("#ho-both")
     d, t = start.split("T")
     pg.fill("#startDate", d); pg.fill("#startTime", t)
@@ -61,7 +62,15 @@ with sync_playwright() as p:
         assert pg.is_disabled("#go"), "button must stay off until the QR is added"
         assert "your Aadhaar" in pg.text_content("#goHint"), pg.text_content("#goHint")
         assert pg.text_content("#tDel") == "Free", pg.text_content("#tDel")  # 1 week: delivery free
-        pg.click("#p-3d")
+        # Weekly: second paid game at weekly price + 2 free-to-play
+        pg.select_option("#gExtra", "tekken8"); pg.select_option("#gF1", "valorant"); pg.select_option("#gF2", "fortnite")
+        assert pg.text_content("#tTotal") == "₹6,450", pg.text_content("#tTotal")   # 3900 + 250 + 300 + 2000
+        assert "Tekken 8" in pg.text_content("#tGames") and "Fortnite" in pg.text_content("#tGames")
+        pg.screenshot(path=f"{OUT}/{name}-0-games-week.png", full_page=True)
+        pg.click("#p-3d")   # short plan: free-to-play pickers go away, Tekken 8 now at 3-day price
+        assert pg.locator("#gF1").count() == 0
+        assert pg.text_content("#tTotal") == "₹5,600", pg.text_content("#tTotal")  # 2900 + 250 + 150 + 300 + 2000
+        pg.select_option("#gExtra", "")
         assert pg.text_content("#tDel") == "₹300", pg.text_content("#tDel")
         assert pg.text_content("#tTotal") == "₹5,450", pg.text_content("#tTotal")  # 2900+250+300+2000
         pg.screenshot(path=f"{OUT}/{name}-1-delivery.png", full_page=True)
