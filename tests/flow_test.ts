@@ -74,11 +74,14 @@ Deno.test("prices match the poster", () => {
   assertEquals(quote("3d", 1, "self", G).total, 2900 + 450 + 2000);
   assertEquals(quote("1m", 0, "self", G).total, 12000 + 2000);
   // Delivery: ₹200 one side, ₹300 both, free for a week or more
-  assertEquals(quote("12h", 0, "deliver", G).total, 800 + 200 + 2000);
+  assertEquals(quote("24h", 0, "deliver", G).total, 1200 + 200 + 2000);
   assertEquals(quote("24h", 0, "collect", G).delivery, 200);
   assertEquals(quote("3d", 1, "both", G).total, 2900 + 450 + 300 + 2000);
   assertEquals(quote("1w", 0, "both", G).delivery, 0);
   assertEquals(quote("1m", 0, "deliver", G).delivery, 0);
+  // 12 Hours: self pick-up only
+  assertThrows(() => quote("12h", 0, "deliver", G));
+  assertThrows(() => quote("12h", 0, "both", G));
   // Extra controller price by plan: up to 1 day ₹250, 3 days ₹450, 1 week ₹700, 1 month ₹1,000
   assertEquals(["12h", "24h", "3d", "1w", "1m"].map((p) => quote(p, 2, "self", G).addons), [500, 500, 900, 1400, 2000]);
   // Deposit is ₹2,000 on every plan
@@ -92,6 +95,10 @@ Deno.test("games: 1 paid game free; short plans up to 2 games, week/month up to 
   assertEquals(a.games.map((l) => l.kind), ["included", "paid"]);
   // Short plan: second game can be free-to-play instead
   assertEquals(quote("24h", 0, "self", { free: "rdr2", extra: "valorant" }).addons, 0);
+  // 12 Hours: just the 1 free game
+  assertEquals(quote("12h", 0, "self", { free: "gta6" }).games.length, 1);
+  assertThrows(() => quote("12h", 0, "self", { free: "gta6", extra: "fc27" }));
+  assertThrows(() => quote("12h", 0, "self", { free: "gta6", extra: "valorant" }));
   // Short plan: only 2 games
   assertThrows(() => quote("12h", 0, "self", { free: "gta6", extra: "fc27", f2p: ["fortnite"] }));
   // Weekly: extra paid game at weekly price + 2 free-to-play
@@ -143,7 +150,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
-  assertEquals(row.terms_version, "v2-2026-12-28"); assert(row.terms_accepted_at);
+  assertEquals(row.terms_version, "v3-2026-12-28"); assert(row.terms_accepted_at);
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));

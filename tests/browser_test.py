@@ -75,6 +75,11 @@ with sync_playwright() as p:
         assert pg.text_content("#tDel") == "₹300", pg.text_content("#tDel")
         assert pg.text_content("#tTotal") == "₹5,650", pg.text_content("#tTotal")  # 2900+450+300+2000
         pg.screenshot(path=f"{OUT}/{name}-1-delivery.png", full_page=True)
+        pg.select_option("#gExtra", "valorant"); pg.click("#p-12h")   # 12 Hours: only the 1 free game
+        assert pg.locator("#gExtra").count() == 0 and "1 game" in pg.text_content("#gRule"), pg.text_content("#gRule")
+        assert "Valorant" not in pg.text_content("#tGames"), pg.text_content("#tGames")
+        assert pg.locator("#ho-both").count() == 0 and pg.is_checked("#ho-self")      # 12 Hours: self pick-up only
+        assert "Porter" in pg.text_content("#hoHint"), pg.text_content("#hoHint")
         pg.click("#p-1w")
         if name == "mobile":
             # Card photos: a PNG of the front and a JPEG of the back, chosen together

@@ -160,6 +160,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
 .spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes s{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}.btn{transition:none}}
+.porter{display:inline-block;margin-top:4px;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -325,7 +326,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -387,16 +388,22 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   }
   const deliveryFree = () => state.plan && state.plan.hours >= state.freeFrom;
   function hoFee(id) { return deliveryFree() ? 0 : (state.handover.find((h) => h.id === id)?.fee ?? 0); }
+  const selfOnly = () => !!state.plan && state.plan.hours <= state.selfOnlyMax;
   function renderHandover() {
-    $("handover").innerHTML = state.handover.map((h) => {
+    if (selfOnly()) state.ho = "self";
+    $("handover").innerHTML = state.handover.filter((h) => !selfOnly() || h.id === "self").map((h) => {
       const fee = hoFee(h.id);
       const price = h.fee === 0 ? "Free" : deliveryFree() ? `<span class="free">Free</span>` : `+${inr(fee)}`;
       return `<div class="opt"><input type="radio" name="ho" id="ho-${h.id}" value="${h.id}" ${state.ho === h.id ? "checked" : ""}>
         <label for="ho-${h.id}"><span>${esc(h.label)}</span><b>${price}</b></label></div>`;
     }).join("");
-    $("hoHint").innerHTML = deliveryFree()
+    const porter = `<span class="porter">🛵 ${esc(state.porterNote)}</span>`;
+    const fees = deliveryFree()
       ? '<span class="free">Free delivery and collection on 1 Week and 1 Month plans.</span>'
-      : "Delivery ₹200 one way, ₹300 both ways. Free on 1 Week and 1 Month plans. WAGMI Gaming: 1st Floor, Evolve Squash Court, Undri.";
+      : "Delivery ₹200 one way, ₹300 both ways. Free on 1 Week and 1 Month plans. Not available on 12 Hours.";
+    $("hoHint").innerHTML = selfOnly()
+      ? `${esc(state.plan.label)} is self pick-up only, from WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri.<br>${porter}`
+      : state.ho === "both" ? fees : `${porter}<br>${fees}`;
     $("timeLabel").textContent = state.ho === "deliver" || state.ho === "both" ? "Delivery time" : "Pick-up time";
   }
 
@@ -426,15 +433,19 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   let gamesShape = "";
   function renderGames() {
     if (!state.catalog.paid.length) return;
-    const t = tierOf(), long = longPlan();
+    const t = tierOf(), long = longPlan(), single = !!state.plan && state.plan.hours <= 12; // 12 Hours: 1 game only
     // Drop picks that don't fit the current plan
+    if (single) { state.gp.extra = state.gp.f1 = state.gp.f2 = ""; }
     if (!long) { if (state.gp.extra && !paidGame(state.gp.extra) && !f2pGame(state.gp.extra)) state.gp.extra = ""; state.gp.f1 = state.gp.f2 = ""; }
     if (long && state.gp.extra && !paidGame(state.gp.extra)) { if (!state.gp.f1) state.gp.f1 = state.gp.extra; state.gp.extra = ""; }
-    const shape = [t, long, JSON.stringify(state.gp)].join("|");
+    const shape = [t, long, single, JSON.stringify(state.gp)].join("|");
     if (shape === gamesShape) return;
     gamesShape = shape;
     $("gFree").innerHTML = opt("", "Choose a game", state.gp.free) + paidOptions(state.gp.free, "free", false);
-    if (!long) {
+    if (single) {
+      $("gMore").innerHTML = "";
+      $("gRule").textContent = `${state.plan.label}: 1 game, free.`;
+    } else if (!long) {
       $("gMore").innerHTML = `<label class="f" for="gExtra">Second game (optional)</label>
         <select class="in" id="gExtra">${opt("", "No second game", state.gp.extra)}
           <optgroup label="Paid games (up to 3 days price)">${paidOptions(state.gp.extra, "extra", true)}</optgroup>
@@ -618,6 +629,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       <p>Paid ${inr(b.total)}, including the ${inr(b.deposit)} refundable deposit. ${b.handover === "deliver" || b.handover === "both"
         ? "We'll deliver to the address you gave and call before we arrive. Keep your Aadhaar handy."
         : "Bring your Aadhaar to pick-up at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri."}</p>
+      ${b.handover === "both" ? "" : `<p>🛵 Can't come yourself? Book a Porter to pick up and drop the PS5 for you (you book and pay Porter directly). Before the driver arrives, WhatsApp us the driver's name, phone number and your booking code.</p>`}
       <p class="notice" style="text-align:left;border-left:4px solid var(--warn)"><b>Within 1 hour of getting the PS5:</b> send photos of the console from every side, the controllers, cables and games, plus a short video of it switching on and a game running, to WhatsApp <a href="https://wa.me/919272399298?text=${encodeURIComponent("Condition photos and video for PS5 rental " + b.ref)}">+91 92723 99298</a>. Report any damage or fault in that message. Anything not reported within 1 hour counts as happening during your rental (<a href="terms.html#check" target="_blank" rel="noopener">terms</a>).</p>
       <p>Questions? WhatsApp <a href="https://wa.me/919272399298?text=${encodeURIComponent("Hi, my PS5 rental booking is " + b.ref)}">+91 92723 99298</a> with your booking code.</p>
     </section>`;
@@ -877,6 +889,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       const p = await call("plans");
       state.plans = p.plans; state.addons = p.addons;
       state.handover = p.handover || []; state.freeFrom = p.free_delivery_from_hours || 168;
+      state.selfOnlyMax = p.self_pickup_only_max_hours ?? 12; state.porterNote = p.porter_note || "";
       state.catalog = p.games || { paid: [], free: [] };
       $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000, refunded when you return it.`;
       renderPlans();

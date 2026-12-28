@@ -4,7 +4,7 @@
 //   status         → booking summary (to resume a booking)
 //   create_order   → Razorpay order for rent + add-ons + deposit (amount worked out here)
 //   verify_payment → checks Razorpay's signature and payment, marks the booking paid
-import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
+import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, PORTER_NOTE, SELF_PICKUP_ONLY_MAX_HOURS, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
 import type { GamePick } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
 import { ageFrom, Env, Razorpay } from "./providers.ts";
@@ -13,7 +13,7 @@ import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
 /** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
-export const TERMS_VERSION = "v2-2026-12-28";
+export const TERMS_VERSION = "v3-2026-12-28";
 
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
 
@@ -60,7 +60,7 @@ async function plansAction({ db }: Deps) {
   return {
     open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS,
     games: { paid: PAID_GAMES, free: FREE_GAMES },
-    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS,
+    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, porter_note: PORTER_NOTE,
   };
 }
 

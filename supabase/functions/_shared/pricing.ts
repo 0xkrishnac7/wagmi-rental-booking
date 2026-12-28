@@ -71,9 +71,11 @@ export const FREE_GAMES: { group: string; games: { id: string; name: string }[] 
 export function gameTier(planHours: number): GameTier {
   return planHours >= 720 ? "month" : planHours >= 168 ? "week" : "short";
 }
-/** How many games each plan can take. Short plans: 1 free paid game + 1 more (paid or free-to-play).
+/** How many games each plan can take. 12 Hours: just the 1 free paid game.
+ *  24 Hours / 3 Days: 1 free paid game + 1 more (paid or free-to-play).
  *  Week / month: 1 free paid game + 1 more paid game + up to 2 free-to-play games. */
 export function gameRules(planHours: number) {
+  if (planHours <= 12) return { maxTotal: 1, maxPaid: 1, maxF2P: 0 };
   return planHours >= 168
     ? { maxTotal: 4, maxPaid: 2, maxF2P: 2 }
     : { maxTotal: 2, maxPaid: 2, maxF2P: 1 };
@@ -93,7 +95,7 @@ export function priceGames(planHours: number, pick: GamePick | undefined): { lin
   if (pick.extra) {
     const x = paid(pick.extra);
     if (x) lines.push({ id: x.id, name: x.name, kind: "paid", price: x.price[tier] });
-    else if (f2pName(pick.extra) && rules.maxTotal === 2) f2p.unshift(pick.extra); // short plans: 2nd game may be free-to-play
+    else if (f2pName(pick.extra) && tier === "short") f2p.unshift(pick.extra); // short plans: 2nd game may be free-to-play
     else throw new UserError("Choose your extra game from the list.");
   }
   for (const id of f2p) {
@@ -103,7 +105,7 @@ export function priceGames(planHours: number, pick: GamePick | undefined): { lin
   }
   const ids = lines.map((l) => l.id);
   if (new Set(ids).size !== ids.length) throw new UserError("Pick different games.");
-  if (lines.length > rules.maxTotal) throw new UserError(`This plan includes up to ${rules.maxTotal} games.`);
+  if (lines.length > rules.maxTotal) throw new UserError(rules.maxTotal === 1 ? "This plan includes 1 game." : `This plan includes up to ${rules.maxTotal} games.`);
   if (lines.filter((l) => l.kind !== "f2p").length > rules.maxPaid) throw new UserError(`Up to ${rules.maxPaid} paid games on this plan.`);
   if (lines.filter((l) => l.kind === "f2p").length > rules.maxF2P) throw new UserError(`Up to ${rules.maxF2P} free-to-play games on this plan.`);
   return { lines, total: lines.reduce((n, l) => n + l.price, 0) };
@@ -118,6 +120,8 @@ export const HANDOVER: { id: HandoverId; label: string; fee: number }[] = [
   { id: "both",    label: "Deliver and collect from my place",         fee: 300 },
 ];
 export const FREE_DELIVERY_FROM_HOURS = 168; // 1 week
+export const SELF_PICKUP_ONLY_MAX_HOURS = 12;  // 12 Hours plan: self pick-up only, no delivery/collection
+export const PORTER_NOTE = "Can't come yourself? Book a Porter to pick up and drop the PS5 for you. You book and pay Porter directly.";
 
 export function handoverFee(planHours: number, id: HandoverId): number {
   if (planHours >= FREE_DELIVERY_FROM_HOURS) return 0;
@@ -148,6 +152,7 @@ export function quote(planId: string, extraControllers: number, handover: string
   const c = toCount(extraControllers, ADDONS.controller.max, "extra controllers");
   if (!HANDOVER.some((h) => h.id === handover)) throw new UserError("Choose pick-up or delivery.");
   const h = handover as HandoverId;
+  if (plan.hours <= SELF_PICKUP_ONLY_MAX_HOURS && h !== "self") throw new UserError(`The ${plan.label} plan is self pick-up only.`);
   const gp = priceGames(plan.hours, games);
   const g = gp.lines.filter((l) => l.kind === "paid").length;
   const addons = c * plan.controller + gp.total;
