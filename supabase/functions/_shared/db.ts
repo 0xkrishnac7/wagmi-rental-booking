@@ -18,8 +18,23 @@ export interface Db {
 
 const T = "rental_bookings";
 
+/** Server key: the new SUPABASE_SECRET_KEYS (JSON) if present, else the legacy service role key. */
+export function serverKey(env: (k: string) => string | undefined): string {
+  const raw = env("SUPABASE_SECRET_KEYS");
+  if (raw) {
+    try {
+      const keys = JSON.parse(raw) as Record<string, string>;
+      const k = keys.default ?? Object.values(keys)[0];
+      if (k) return k;
+    } catch { /* fall through */ }
+  }
+  const legacy = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (!legacy) throw new Error("No Supabase server key available to the function");
+  return legacy;
+}
+
 export function supabaseDb(env: (k: string) => string | undefined): Db {
-  const sb: SupabaseClient = createClient(env("SUPABASE_URL")!, env("SUPABASE_SERVICE_ROLE_KEY")!, {
+  const sb: SupabaseClient = createClient(env("SUPABASE_URL")!, serverKey(env), {
     auth: { persistSession: false },
   });
   const one = async (q: any) => {
