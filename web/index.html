@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Book a PS5 on rent · WAGMI Gaming, Undri</title>
-<meta name="description" content="Rent a PS5 with GTA VI for home in Undri, Pune. Pick a plan, verify your ID with DigiLocker and pay online. Pick up from WAGMI Gaming.">
+<meta name="description" content="Rent a PS5 with GTA VI for home in Undri, Pune. Pick a plan, verify your ID with your Aadhaar QR and pay online. Pick up from WAGMI Gaming.">
 <link rel="icon" href="favicon.png">
 <script>
   // ---- SETUP: paste your Supabase function address here (see SETUP.md, step 5) ----
@@ -95,6 +95,16 @@ details.terms{margin-top:10px;font-size:.86rem;color:var(--muted);border-left:2p
 details.terms summary{cursor:pointer;color:var(--ink)}
 details.terms ul{padding-left:18px;margin:8px 0}
 
+.idbox{margin-top:18px;border:1px dashed var(--line);border-radius:3px;padding:14px}
+.idbox .row{margin-top:10px;gap:10px}
+.idbox .row label{flex:1 1 160px;cursor:pointer;text-align:center;border:1px solid var(--line);background:var(--panel-2);border-radius:3px;padding:11px 10px;font-weight:600}
+.idbox .row label:hover{border-color:var(--red)}
+.idbox .row label:focus-within{outline:2px solid #fff;outline-offset:2px}
+.idbox input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.idbox .where{font-size:.84rem;color:var(--muted);margin:8px 0 0;padding-left:18px}
+.qrstate{margin-top:10px;font-size:.92rem}
+.qrstate.ok{color:var(--ok)}
+.qrstate.bad{color:var(--red-text)}
 .verified{display:flex;gap:12px;align-items:center;background:rgba(60,207,122,.08);border:1px solid rgba(60,207,122,.35);border-radius:3px;padding:12px 14px}
 .verified .tick{width:28px;height:28px;border-radius:50%;background:var(--ok);color:#06160c;display:grid;place-items:center;font-weight:700;flex:none}
 .notice{border:1px solid rgba(255,176,32,.45);background:rgba(255,176,32,.08);border-radius:3px;padding:12px 14px;margin-top:14px;font-size:.92rem}
@@ -140,7 +150,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   </header>
 
   <h1>Book a PS5<br><span class="band"><span>for home</span></span></h1>
-  <p class="lede">Pick a plan, check your ID with DigiLocker and pay online. Then pick up your PS5 from WAGMI Gaming, Undri. <b>Every plan comes with a PS5, FC and 2 controllers.</b></p>
+  <p class="lede">Pick a plan, scan your Aadhaar QR and pay online. Then pick up your PS5 from WAGMI Gaming, Undri. <b>Every plan comes with a PS5, FC and 2 controllers.</b></p>
 
   <div id="paused" class="notice paused" hidden>Online booking is paused right now. Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> to book.</div>
 
@@ -176,16 +186,30 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           </div>
           <label class="f" for="email">Email (for your receipt)</label>
           <input class="in" id="email" type="email" autocomplete="email">
+          <div class="idbox">
+            <b>Your Aadhaar QR code</b>
+            <p class="hint" style="margin-top:4px">We read the big QR code on your Aadhaar to confirm it's genuine and that you're 18+. The picture stays on your phone.</p>
+            <div class="row">
+              <label>Take a photo<input type="file" id="qrCam" accept="image/*" capture="environment"></label>
+              <label>Upload a screenshot<input type="file" id="qrFile" accept="image/*"></label>
+            </div>
+            <ul class="where">
+              <li>Aadhaar card or PVC card: the QR on the back</li>
+              <li>e-Aadhaar PDF: screenshot the large QR on the page</li>
+              <li>mAadhaar app: tap "Show QR code" and screenshot it</li>
+            </ul>
+            <div class="qrstate" id="qrState" aria-live="polite"></div>
+          </div>
           <label class="check"><input type="checkbox" id="consent">
-            <span>I'm 18 or older. I agree to share my Aadhaar (and PAN, if I have it) from DigiLocker so WAGMI Gaming can check my identity for this rental, and I accept the rental terms below.</span></label>
+            <span>I'm 18 or older. I agree to WAGMI Gaming reading the QR code on my Aadhaar to check my name, age and address for this rental, and I accept the rental terms below.</span></label>
           <details class="terms">
             <summary>Rental terms and how we use your ID</summary>
             <ul id="termsList">
               <li>The security deposit (₹2,000, or ₹5,000 for the monthly plan) is refunded to the card, UPI or bank account you paid from, after you return the PS5, controllers, game and cables in the same condition.</li>
               <li>Damage or missing items are deducted from the deposit.</li>
-              <li>Bring the same ID to pick-up. We may ask to see it.</li>
+              <li>Bring the same Aadhaar to pick-up. We check it matches you.</li>
               <li>If you cancel, the deposit is refunded in full. Rent is not refunded once paid.</li>
-              <li>We keep your name, date of birth and address from Aadhaar for this rental. We never store your Aadhaar or PAN number. The ID check is done by DigiLocker through our verification partner, Cashfree Payments.</li>
+              <li>Your Aadhaar QR is read on your phone. We check UIDAI's digital signature and keep only your name, date of birth and address for this rental. We never store your Aadhaar number, photo or the QR picture.</li>
             </ul>
           </details>
         </div>
@@ -203,8 +227,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           <div class="line"><span>Security deposit (refundable)</span><span id="tDep">–</span></div>
           <div class="line total"><span>Pay now</span><span id="tTotal">–</span></div>
           <p class="dep">You get the deposit back after you return the PS5.</p>
-          <button class="btn" id="go" disabled>Verify ID with DigiLocker</button>
-          <p class="small" id="goHint">Next you'll open DigiLocker and share your Aadhaar. It takes about a minute.</p>
+          <button class="btn" id="go" disabled>Verify ID and pay</button>
+          <p class="small" id="goHint">Fill in steps 1 and 2 to continue.</p>
           <div id="msg" role="alert"></div>
         </div>
       </div>
@@ -216,7 +240,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   <footer>
     WAGMI Gaming · 1st Floor, Evolve Squash Court, Bhintade Nagar, Bellagio, Undri, Pune 411060 ·
     <a href="tel:+919272399298">+91 92723 99298</a> · <a href="mailto:wagmigaminglounge@gmail.com">wagmigaminglounge@gmail.com</a><br>
-    Payments by Razorpay. ID check by DigiLocker via Cashfree Payments.
+    Payments by Razorpay. ID check: UIDAI-signed Aadhaar QR, read on your own phone.
   </footer>
 </div>
 
@@ -226,7 +250,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, plan: null, c: 0, g: 0, booking: null, busy: false };
+  const state = { plans: [], addons: {}, plan: null, c: 0, g: 0, booking: null, busy: false, qr: null };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -309,18 +333,15 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
 
     const go = $("go");
     if (!b) {
-      const ok = state.plan && s && $("name").value.trim().length > 1 && /^[6-9]\d{9}$/.test(phoneDigits()) && $("consent").checked;
-      go.disabled = !ok; go.textContent = "Verify ID with DigiLocker";
-      $("goHint").textContent = ok ? "Next you'll open DigiLocker and share your Aadhaar. It takes about a minute."
-        : "Fill in steps 1 and 2 to continue.";
+      const ok = state.plan && s && $("name").value.trim().length > 1 && /^[6-9]\d{9}$/.test(phoneDigits()) && state.qr && $("consent").checked;
+      go.disabled = !ok; go.textContent = q ? `Verify ID and pay ${inr(q.total)}` : "Verify ID and pay";
+      $("goHint").textContent = ok ? "We check your Aadhaar, then open Razorpay (UPI, cards, netbanking)."
+        : !state.qr && state.plan && s ? "Add your Aadhaar QR code to continue." : "Fill in steps 1 and 2 to continue.";
     } else if (b.paid) {
       go.hidden = true; $("goHint").hidden = true;
     } else if (b.id_verified) {
       go.disabled = false; go.textContent = `Pay ${inr(b.total)}`;
       $("goHint").textContent = "UPI, cards and netbanking via Razorpay.";
-    } else if (b.can_retry_kyc && !b.kyc_waiting) {
-      go.disabled = false; go.textContent = "Try DigiLocker again";
-      $("goHint").textContent = "";
     } else {
       go.disabled = true; $("goHint").textContent = "";
     }
@@ -349,13 +370,9 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (b.id_verified) {
       $("s2").classList.add("done");
       k.innerHTML = `<div class="verified"><div class="tick" aria-hidden="true">✓</div><div>
-        <b>ID verified: ${esc(b.name)}</b><br><span class="hint">Aadhaar checked via DigiLocker${b.pan_verified ? " · PAN checked" : ""}. Booking ${b.ref}</span></div></div>`;
-    } else if (b.kyc_waiting) {
-      k.innerHTML = `<div class="notice"><span class="spin" aria-hidden="true"></span>Checking your DigiLocker result… If you didn't finish in DigiLocker, tap “Try DigiLocker again”.</div>`;
-    } else if (b.status === "kyc_failed" || !b.can_retry_kyc) {
-      k.innerHTML = `<div class="notice error">${esc(b.kyc_message || "We couldn't verify your ID online.")} Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> and quote booking ${b.ref}.</div>`;
+        <b>ID verified: ${esc(b.name)}</b><br><span class="hint">Aadhaar QR checked against UIDAI's digital signature. Booking ${b.ref}</span></div></div>`;
     } else {
-      k.innerHTML = `<div class="notice">${esc(b.kyc_message || "Your ID check isn't finished yet.")}</div>`;
+      k.innerHTML = `<div class="notice error">We couldn't verify your ID online. Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> and quote booking ${b.ref}.</div>`;
     }
     if (!b.paid) k.insertAdjacentHTML("beforeend", `<button type="button" class="btn ghost" id="fresh">Start a new booking instead</button>`);
     const f = $("fresh"); if (f) f.onclick = () => { try { localStorage.removeItem("wagmiBooking"); } catch {} location.replace(location.pathname); };
@@ -377,11 +394,10 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     try { localStorage.removeItem("wagmiBooking"); } catch {}
   }
 
-  async function loadStatus(poll = 0) {
+  async function loadStatus() {
     try {
       state.booking = await call("status", { id: state.id, token: state.token });
       renderBooking();
-      if (state.booking.kyc_waiting && poll < 20) setTimeout(() => loadStatus(poll + 1), 3000);
     } catch (e) {
       // An old saved booking that no longer exists: forget it and start fresh.
       try { localStorage.removeItem("wagmiBooking"); } catch {}
@@ -394,24 +410,24 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   $("go").addEventListener("click", async () => {
     say("");
     const b = state.booking;
-    const returnUrl = location.origin + location.pathname;
     try {
       if (!b) {
-        busy(true, "Opening DigiLocker");
+        busy(true, "Checking your Aadhaar");
         const r = await call("start", {
           plan_id: state.plan.id, extra_controllers: state.c, extra_games: state.g,
           start_at: startDate().toISOString(), name: $("name").value, phone: $("phone").value,
-          email: $("email").value, consent: $("consent").checked, return_url: returnUrl,
+          email: $("email").value, consent: $("consent").checked, qr: state.qr,
         });
         remember(r.id, r.token);
-        location.href = r.kyc_url;
+        state.qr = null; // not needed any more
+        state.booking = r.booking;
+        busy(false);
+        renderBooking();
+        busy(true, "Opening payment");
+        await pay();
       } else if (b.id_verified && !b.paid) {
         busy(true, "Opening payment");
         await pay();
-      } else if (b.can_retry_kyc) {
-        busy(true, "Opening DigiLocker");
-        const r = await call("kyc_start", { id: state.id, token: state.token, return_url: returnUrl });
-        location.href = r.kyc_url;
       }
     } catch (e) { busy(false); say(e.message); }
   });
@@ -447,6 +463,50 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     state.id = id; state.token = token;
     try { localStorage.setItem("wagmiBooking", JSON.stringify({ id, token, at: Date.now() })); } catch {}
   }
+
+  // ---------- Aadhaar QR: read on this device; only the QR's number is sent ----------
+  let zxingReady = null;
+  function loadZxing() {
+    if (zxingReady) return zxingReady;
+    zxingReady = new Promise((ok, no) => {
+      const s = document.createElement("script"); s.src = "vendor/zxing/reader.js";
+      s.onload = () => {
+        ZXingWASM.prepareZXingModule({ overrides: { locateFile: (path, prefix) =>
+          path.endsWith(".wasm") ? new URL("vendor/zxing/zxing_reader.wasm", location.href).href : prefix + path } });
+        ok(ZXingWASM);
+      };
+      s.onerror = () => { zxingReady = null; no(new Error("Couldn't load the QR reader. Check your internet and try again.")); };
+      document.head.appendChild(s);
+    });
+    return zxingReady;
+  }
+  function qrSay(text, cls = "") { const el = $("qrState"); el.className = "qrstate " + cls; el.innerHTML = text; }
+  async function readQr(file) {
+    if (!file) return;
+    state.qr = null; refresh();
+    qrSay('<span class="spin" aria-hidden="true"></span>Reading the QR code…');
+    try {
+      const Z = await loadZxing();
+      const results = await Z.readBarcodes(file, { formats: ["QRCode"], tryHarder: true, maxNumberOfSymbols: 4 });
+      // An Aadhaar secure QR is one very long number. Pick the longest numeric code in the picture.
+      const nums = results.map((r) => (r.text || "").trim()).filter((t) => /^\d{500,}$/.test(t)).sort((a, b) => b.length - a.length);
+      if (nums.length) {
+        state.qr = nums[0];
+        qrSay("✓ Aadhaar QR read. We check it's genuine when you continue.", "ok");
+      } else if (results.some((r) => /<\?xml|PrintLetterBarcodeData/i.test(r.text || ""))) {
+        qrSay("That's an old-style Aadhaar QR without UIDAI's signature. Download a fresh e-Aadhaar from myaadhaar.uidai.gov.in and screenshot its QR.", "bad");
+      } else if (results.length) {
+        qrSay("That QR isn't an Aadhaar QR. Use the big QR code on your Aadhaar.", "bad");
+      } else {
+        qrSay("Couldn't find a QR code in that picture. Try again with the QR filling most of the photo, in good light and in focus.", "bad");
+      }
+    } catch (e) {
+      qrSay(esc(e.message || "Couldn't read that picture. Try another photo."), "bad");
+    }
+    refresh();
+  }
+  ["qrCam", "qrFile"].forEach((id) => $(id).addEventListener("change", (e) => { readQr(e.target.files[0]); e.target.value = ""; }));
+  ["qrCam", "qrFile"].forEach((id) => $(id).addEventListener("click", () => { loadZxing().catch(() => {}); }));
 
   // ---------- start ----------
   ["name", "phone", "email", "consent", "start"].forEach((id) => $(id).addEventListener("input", refresh));

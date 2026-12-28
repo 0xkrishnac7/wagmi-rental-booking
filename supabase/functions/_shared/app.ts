@@ -1,13 +1,21 @@
-// The booking API. One endpoint, POST {action, ...}. See README for the flow.
+// The booking API. One endpoint, POST {action, ...}.
+//   plans          → rate card for the page
+//   start          → checks the Aadhaar Secure QR (UIDAI signature, 18+), creates a verified booking
+//   status         → booking summary (to resume a booking)
+//   create_order   → Razorpay order for rent + add-ons + deposit (amount worked out here)
+//   verify_payment → checks Razorpay's signature and payment, marks the booking paid
 import { ADDONS, INCLUDED, PLANS, getPlan, quote, UserError } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
-import { ageFrom, CashfreeDigiLocker, Env, formatAddress, Razorpay } from "./providers.ts";
+import { ageFrom, Env, Razorpay } from "./providers.ts";
+import { formatQrAddress, parseSecureQr, phoneMatches, QrError, verifyUidaiSignature } from "./aadhaarQr.ts";
+import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
-export interface Deps { db: Db; env: Env; razorpay: Razorpay; kyc: CashfreeDigiLocker; now?: () => Date }
+export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
 
-const MAX_KYC_ATTEMPTS = 3;
 const MAX_BOOKINGS_PER_PHONE_PER_DAY = 4;
+const CALL = "Call or WhatsApp +91 92723 99298.";
+const CALL_LC = "call or WhatsApp +91 92723 99298.";
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const origin = deps.env("ALLOWED_ORIGIN") || "*";
@@ -28,8 +36,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     switch (action) {
       case "plans":          return reply(await plansAction(deps));
       case "start":          return reply(await startAction(body, deps));
-      case "kyc_start":      return reply(await kycStartAction(body, deps));
-      case "status":         return reply(await statusAction(body, deps));
+      case "status":         return reply(publicView(await load(body, deps.db)));
       case "create_order":   return reply(await createOrderAction(body, deps));
       case "verify_payment": return reply(await verifyPaymentAction(body, deps));
       default: throw new UserError("Unknown action.");
@@ -37,7 +44,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   } catch (e) {
     if (e instanceof UserError) return reply({ error: e.message }, e.status);
     console.error(e);
-    return reply({ error: "Something went wrong on our side. Please call or WhatsApp +91 92723 99298." }, 500);
+    return reply({ error: `Something went wrong on our side. ${CALL}` }, 500);
   }
 }
 
@@ -45,24 +52,18 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
 async function plansAction({ db }: Deps) {
   const s = await db.settings();
-  return {
-    open: s.bookings_open !== "false",
-    included: INCLUDED,
-    plans: PLANS,
-    addons: ADDONS,
-    require_pan: s.require_pan === "true",
-  };
+  return { open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS };
 }
 
 async function startAction(b: any, deps: Deps) {
   const { db } = deps;
   const now = deps.now?.() ?? new Date();
   const s = await db.settings();
-  if (s.bookings_open === "false") throw new UserError("Online bookings are paused right now. Please call +91 92723 99298.");
+  if (s.bookings_open === "false") throw new UserError(`Online bookings are paused right now. ${CALL}`);
 
   const q = quote(b.plan_id, b.extra_controllers, b.extra_games);
-  const name = String(b.name ?? "").trim().replace(/\s+/g, " ");
-  if (name.length < 2 || name.length > 60) throw new UserError("Enter your full name.");
+  const typedName = String(b.name ?? "").trim().replace(/\s+/g, " ");
+  if (typedName.length < 2 || typedName.length > 60) throw new UserError("Enter your full name.");
   const phone = normalisePhone(b.phone);
   const email = String(b.email ?? "").trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new UserError("That email doesn't look right.");
@@ -76,31 +77,50 @@ async function startAction(b: any, deps: Deps) {
 
   const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
   if (await db.countByPhoneSince(phone, since) >= MAX_BOOKINGS_PER_PHONE_PER_DAY) {
-    throw new UserError("Too many booking attempts from this number today. Please call +91 92723 99298.", 429);
+    throw new UserError(`Too many booking attempts from this number today. ${CALL}`, 429);
   }
+
+  // ---- ID check: Aadhaar Secure QR, verified against UIDAI's own signing keys ----
+  const id = await checkAadhaarQr(String(b.qr ?? ""), phone, typedName, now, deps.uidaiKeys ?? UIDAI_KEYS);
+
   await assertAvailable(db, s, start.toISOString(), end.toISOString());
 
   const row = await db.insert({
-    ref: bookingRef(), access_token: randomToken(), status: "kyc_pending",
+    ref: bookingRef(), access_token: randomToken(), status: "verified",
     plan_id: q.plan.id, extra_controllers: q.extraControllers, extra_games: q.extraGames,
     start_at: start.toISOString(), end_at: end.toISOString(),
-    customer_name: name, phone, email: email || null,
+    customer_name: typedName, phone, email: email || null,
+    kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
+    id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
+    id_qr_signer: id.signer, id_phone_match: id.phoneMatch, id_name_match: id.nameMatch,
     rent_inr: q.rent, addons_inr: q.addons, deposit_inr: q.deposit, total_inr: q.total,
   });
-  const kyc = await beginKyc(row, deps, String(b.return_url ?? ""));
-  return { id: row.id, token: row.access_token, ref: row.ref, kyc_url: kyc };
+  return { id: row.id, token: row.access_token, ref: row.ref, booking: publicView(row) };
 }
 
-async function kycStartAction(b: any, deps: Deps) {
-  const row = await load(b, deps.db);
-  if (row.status !== "kyc_pending") throw new UserError("Your ID is already checked for this booking.");
-  return { kyc_url: await beginKyc(row, deps, String(b.return_url ?? "")) };
-}
-
-async function statusAction(b: any, deps: Deps) {
-  let row = await load(b, deps.db);
-  if (row.status === "kyc_pending" && row.kyc_verification_id) row = await checkKyc(row, deps);
-  return publicView(row);
+export async function checkAadhaarQr(digits: string, phone: string, typedName: string, now: Date, keys: UidaiKey[]) {
+  if (!digits) throw new UserError("Add a photo or screenshot of your Aadhaar QR code.");
+  let qr;
+  try {
+    qr = await parseSecureQr(digits);
+  } catch (e) {
+    if (e instanceof QrError && e.message === "unsupported_version") {
+      throw new UserError(`This Aadhaar QR is a newer type we can't read yet. ${CALL}`);
+    }
+    throw new UserError("That isn't an Aadhaar secure QR code. Use the big QR code on your Aadhaar card, e-Aadhaar PDF or the Aadhaar app.");
+  }
+  const signer = await verifyUidaiSignature(qr, keys);
+  if (!signer) {
+    throw new UserError(`We couldn't confirm this Aadhaar is genuine (UIDAI's digital signature didn't match). Try a fresh e-Aadhaar download, or ${CALL_LC}`);
+  }
+  const age = ageFrom(qr.dob);
+  if (age === null) throw new UserError(`We couldn't read your date of birth from the QR. ${CALL}`);
+  if (age < 18) throw new UserError("You need to be 18 or older to rent a PS5.");
+  return {
+    name: qr.name, dob: qr.dob, gender: qr.gender || null,
+    address: formatQrAddress(qr.address) || null, pincode: qr.pincode || null,
+    signer, phoneMatch: await phoneMatches(qr, phone), nameMatch: namesMatch(typedName, qr.name),
+  };
 }
 
 async function createOrderAction(b: any, deps: Deps) {
@@ -138,7 +158,7 @@ async function verifyPaymentAction(b: any, deps: Deps) {
   const paymentId = String(b.razorpay_payment_id ?? "");
   if (!row.razorpay_order_id || orderId !== row.razorpay_order_id) throw new UserError("Payment doesn't match this booking.");
   if (!(await razorpay.checkoutSignatureOk(orderId, paymentId, b.razorpay_signature))) {
-    throw new UserError("We couldn't confirm that payment. If money was taken, call +91 92723 99298.");
+    throw new UserError(`We couldn't confirm that payment. If money was taken, ${CALL_LC}`);
   }
   return publicView(await markPaid(row, paymentId, deps));
 }
@@ -151,80 +171,26 @@ export async function markPaid(row: Booking, paymentId: string, { db, razorpay }
   let p = await razorpay.getPayment(paymentId);
   const expected = Number(row.total_inr) * 100;
   if (p.order_id !== row.razorpay_order_id || Number(p.amount) !== expected || p.currency !== "INR") {
-    throw new UserError("Payment amount doesn't match. Please call +91 92723 99298.");
+    throw new UserError(`Payment amount doesn't match. ${CALL}`);
   }
   if (p.status === "authorized") p = await razorpay.capture(paymentId, expected);
-  if (p.status !== "captured") throw new UserError("Payment isn't complete yet. If money was taken, call +91 92723 99298.");
+  if (p.status !== "captured") throw new UserError(`Payment isn't complete yet. If money was taken, ${CALL_LC}`);
   return db.update(row.id, { status: "paid", razorpay_payment_id: paymentId, paid_at: new Date().toISOString() });
 }
 
-async function beginKyc(row: Booking, deps: Deps, returnUrl: string): Promise<string> {
-  const { db, kyc, env } = deps;
-  if (row.kyc_attempts >= MAX_KYC_ATTEMPTS) {
-    throw new UserError("ID check tried too many times. Please call +91 92723 99298.", 429);
-  }
-  const s = await db.settings();
-  const cap = Number(s.kyc_daily_cap ?? "40");
-  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  if (await db.countKycSince(since) >= cap) {
-    throw new UserError("Online ID checks are busy today. Please call +91 92723 99298 to book.", 429);
-  }
-  const verificationId = `${row.ref}-${row.kyc_attempts + 1}`;
-  const redirect = buildReturnUrl(returnUrl || env("SITE_URL") || "", row);
-  const docs = ["AADHAAR", "PAN"];
-  const res = await kyc.createLink(verificationId, redirect, docs);
-  await db.update(row.id, {
-    kyc_attempts: row.kyc_attempts + 1, kyc_verification_id: verificationId,
-    kyc_reference_id: res.reference_id ?? null, kyc_status: res.status ?? "PENDING",
-  });
-  return res.url;
-}
-
-async function checkKyc(row: Booking, deps: Deps): Promise<Booking> {
-  const { db, kyc } = deps;
-  const vid = row.kyc_verification_id;
-  const st = await kyc.status(vid);
-  const status = String(st.status ?? "PENDING");
-  if (status === "PENDING") return row;
-  if (status !== "AUTHENTICATED") {
-    return db.update(row.id, { kyc_status: status, kyc_checked_at: new Date().toISOString() });
-  }
-  const consent: string[] = st.document_consent ?? [];
-  if (!consent.includes("AADHAAR")) {
-    return db.update(row.id, { kyc_status: "AADHAAR_NOT_SHARED", kyc_checked_at: new Date().toISOString() });
-  }
-  const a = await kyc.document("AADHAAR", vid);
-  if (a.status !== "SUCCESS") {
-    return db.update(row.id, { kyc_status: String(a.status ?? "AADHAAR_FAILED"), kyc_checked_at: new Date().toISOString() });
-  }
-  let panOk = false, panName: string | null = null;
-  if (consent.includes("PAN")) {
-    try {
-      const p = await kyc.document("PAN", vid);
-      panOk = ["SUCCESS", "VALID"].includes(String(p.status)) && !!p.pan;
-      panName = p.name_pan_card ?? null;
-    } catch (_) { panOk = false; }
-  }
-  const s = await db.settings();
-  const age = ageFrom(a.dob, a.year_of_birth);
-  const addr = formatAddress(a.split_address);
-  const base = {
-    kyc_checked_at: new Date().toISOString(),
-    id_name: a.name ?? null, id_dob: a.dob ?? (a.year_of_birth ? String(a.year_of_birth) : null),
-    id_gender: a.gender ?? null, id_address: addr.text || null, id_pincode: addr.pincode || null,
-    pan_verified: panOk, pan_name: panName,
-  };
-  if (age !== null && age < 18) return db.update(row.id, { ...base, status: "kyc_failed", kyc_status: "UNDER_18" });
-  if (s.require_pan === "true" && !panOk) {
-    return db.update(row.id, { ...base, kyc_status: "PAN_NOT_SHARED" }); // can retry
-  }
-  return db.update(row.id, { ...base, status: "verified", kyc_status: "AUTHENTICATED" });
+/** Loose name check: every word of the shorter name appears in the other (ignores case, dots, initials order). */
+export function namesMatch(a: string, b: string): boolean {
+  const words = (s: string) => s.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((w) => w.length > 1);
+  const [x, y] = [words(a), words(b)];
+  if (!x.length || !y.length) return false;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return short.every((w) => long.includes(w));
 }
 
 async function assertAvailable(db: Db, s: Record<string, string>, startIso: string, endIso: string, excludeId?: string) {
   const units = Math.max(0, Number(s.rental_units ?? "1"));
   if (await db.countOverlapping(startIso, endIso, excludeId) >= units) {
-    throw new UserError("All our rental PS5s are booked for that time. Try another start time or call +91 92723 99298.", 409);
+    throw new UserError(`All our rental PS5s are booked for that time. Try another start time or ${CALL_LC}`, 409);
   }
 }
 
@@ -242,24 +208,6 @@ function normalisePhone(v: unknown): string {
   return d;
 }
 
-function buildReturnUrl(base: string, row: Booking): string {
-  let u: URL;
-  try { u = new URL(base); } catch { throw new Error("SITE_URL secret is missing or not a full https:// address"); }
-  u.search = ""; u.hash = "";
-  u.searchParams.set("b", row.id);
-  u.searchParams.set("t", row.access_token);
-  return u.toString();
-}
-
-const KYC_MESSAGES: Record<string, string> = {
-  EXPIRED: "The DigiLocker link expired (it lasts 10 minutes). Try again.",
-  CONSENT_DENIED: "You chose not to share your documents in DigiLocker. Try again and tap Allow.",
-  AADHAAR_NOT_SHARED: "Please share your Aadhaar in DigiLocker. Try again.",
-  AADHAAR_NOT_LINKED: "Your DigiLocker account isn't linked to Aadhaar yet. Link it in the DigiLocker app, then try again.",
-  PAN_NOT_SHARED: "Please also share your PAN in DigiLocker. Try again.",
-  UNDER_18: "You need to be 18 or older to rent a PS5.",
-};
-
 function publicView(row: Booking) {
   const plan = getPlan(row.plan_id);
   return {
@@ -269,10 +217,6 @@ function publicView(row: Booking) {
     start_at: row.start_at, end_at: row.end_at,
     name: row.id_name || row.customer_name, phone: row.phone,
     id_verified: ["verified", "payment_pending", "paid", "active", "returned"].includes(row.status),
-    pan_verified: !!row.pan_verified,
-    kyc_waiting: row.status === "kyc_pending" && (!row.kyc_status || row.kyc_status === "PENDING"),
-    kyc_message: KYC_MESSAGES[row.kyc_status] ?? null,
-    can_retry_kyc: row.status === "kyc_pending" && row.kyc_attempts < MAX_KYC_ATTEMPTS,
     rent: row.rent_inr, addons: row.addons_inr, deposit: row.deposit_inr, total: row.total_inr,
     paid: row.status === "paid" || row.status === "active",
     payment_id: row.razorpay_payment_id ?? null,

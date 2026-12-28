@@ -24,12 +24,3 @@ export function bookingRef(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(5));
   return "WG-" + [...bytes].map((b) => REF_ALPHABET[b % REF_ALPHABET.length]).join("");
 }
-
-/** RSA-OAEP (SHA-1) encrypt with a PEM public key, base64 output. Used for Cashfree's x-cf-signature. */
-export async function rsaOaepSha1Base64(pem: string, data: string): Promise<string> {
-  const b64 = pem.replace(/-----(BEGIN|END) PUBLIC KEY-----/g, "").replace(/\s+/g, "");
-  const der = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey("spki", der, { name: "RSA-OAEP", hash: "SHA-1" }, false, ["encrypt"]);
-  const out = await crypto.subtle.encrypt({ name: "RSA-OAEP" }, key, enc.encode(data));
-  return btoa(String.fromCharCode(...new Uint8Array(out)));
-}

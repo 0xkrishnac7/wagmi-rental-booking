@@ -1,22 +1,26 @@
-// End-to-end test of the booking flow with an in-memory database and fake Razorpay / Cashfree.
+// End-to-end test of the booking flow with an in-memory database, fake Razorpay
+// and Aadhaar Secure QRs signed with a test key.
 import { ok as assert, deepStrictEqual as assertEquals } from "node:assert";
-import { handle } from "../supabase/functions/_shared/app.ts";
+import { handle, namesMatch } from "../supabase/functions/_shared/app.ts";
 import { handleWebhook } from "../supabase/functions/_shared/webhook.ts";
-import { CashfreeDigiLocker, Razorpay, ageFrom } from "../supabase/functions/_shared/providers.ts";
+import { Razorpay, ageFrom } from "../supabase/functions/_shared/providers.ts";
 import { hmacSha256Hex } from "../supabase/functions/_shared/crypto.ts";
+import { parseSecureQr, verifyUidaiSignature } from "../supabase/functions/_shared/aadhaarQr.ts";
+import { UIDAI_KEYS } from "../supabase/functions/_shared/uidaiKeys.ts";
 import { quote } from "../supabase/functions/_shared/pricing.ts";
 import type { Db, Booking } from "../supabase/functions/_shared/db.ts";
+import { makeQr, testKeyPair } from "./qr_fixture.ts";
 
 const SECRETS: Record<string, string> = {
   RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: "secret123", RAZORPAY_WEBHOOK_SECRET: "whsec",
-  CASHFREE_CLIENT_ID: "cf_id", CASHFREE_CLIENT_SECRET: "cf_secret", CASHFREE_ENV: "sandbox",
-  SITE_URL: "https://wagmi.example/rent/",
 };
 const env = (k: string) => SECRETS[k];
+const { privateKey, key: TEST_KEY } = await testKeyPair();
+const forger = await testKeyPair(); // someone else's key: must be rejected
 
-function memDb(settings: Record<string, string> = {}): Db & { rows: Booking[] } {
+export function memDb(settings: Record<string, string> = {}): Db & { rows: Booking[] } {
   const rows: Booking[] = [];
-  const s = { rental_units: "1", require_pan: "false", kyc_daily_cap: "40", bookings_open: "true", ...settings };
+  const s = { rental_units: "1", bookings_open: "true", ...settings };
   return {
     rows,
     async insert(r) { const b = { id: crypto.randomUUID(), kyc_attempts: 0, created_at: new Date().toISOString(), ...r } as Booking; rows.push(b); return { ...b }; },
@@ -29,51 +33,34 @@ function memDb(settings: Record<string, string> = {}): Db & { rows: Booking[] } 
         (["paid", "active"].includes(b.status) || (b.status === "payment_pending" && Date.parse(b.order_created_at) > hold))).length;
     },
     async countByPhoneSince(ph, since) { return rows.filter((b) => b.phone === ph && b.created_at >= since).length; },
-    async countKycSince(since) { return rows.filter((b) => b.kyc_attempts > 0 && b.created_at >= since).length; },
+    async countKycSince() { return 0; },
     async settings() { return s; },
   };
 }
 
-// Fake providers
-let cfStatus = "AUTHENTICATED";
-let aadhaarDob = "02-02-1995";
 let payStatus = "captured";
+let paidAmount = 0;
 const calls: string[] = [];
 const fakeFetch: typeof fetch = async (input, init) => {
   const url = String(input); const method = init?.method ?? "GET";
-  calls.push(`${method} ${url.replace(/\?.*/, "")}`);
+  calls.push(`${method} ${url}`);
   const j = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s });
-  if (url.includes("razorpay.com/v1/orders")) {
-    const b = JSON.parse(String(init!.body));
-    return j({ id: "order_TEST1", amount: b.amount, currency: "INR", receipt: b.receipt });
-  }
-  if (url.includes("razorpay.com/v1/payments/pay_TEST1/capture")) return j({ id: "pay_TEST1", status: "captured", order_id: "order_TEST1", amount: 450000, currency: "INR" });
-  if (url.includes("razorpay.com/v1/payments/pay_TEST1")) return j({ id: "pay_TEST1", status: payStatus, order_id: "order_TEST1", amount: 450000, currency: "INR" });
-  if (url.endsWith("/verification/digilocker") && method === "POST") {
-    const b = JSON.parse(String(init!.body));
-    assertEquals(b.document_requested, ["AADHAAR", "PAN"]);
-    assert(b.redirect_url.startsWith("https://wagmi.example/rent/?b="));
-    return j({ verification_id: b.verification_id, reference_id: 777, url: "https://verification-test.cashfree.com/dgl/x", status: "PENDING" });
-  }
-  if (url.includes("/verification/digilocker/document/AADHAAR")) {
-    return j({ status: "SUCCESS", name: "Rohan Patil", dob: aadhaarDob, gender: "M", uid: "xxxxxxxx1234",
-      split_address: { house: "B-402", street: "Bhintade Nagar", vtc: "Undri", dist: "Pune", state: "Maharashtra", pincode: "411060" } });
-  }
-  if (url.includes("/verification/digilocker/document/PAN")) return j({ status: "SUCCESS", pan: "ABCDE1234F", name_pan_card: "ROHAN PATIL" });
-  if (url.includes("/verification/digilocker")) return j({ status: cfStatus, document_consent: ["AADHAAR", "PAN"] });
-  return j({ message: "not mocked" }, 404);
+  if (url.endsWith("/v1/orders")) { const b = JSON.parse(String(init!.body)); return j({ id: "order_TEST1", amount: b.amount }); }
+  if (url.endsWith("/payments/pay_TEST1/capture")) return j({ id: "pay_TEST1", status: "captured", order_id: "order_TEST1", amount: paidAmount, currency: "INR" });
+  if (url.endsWith("/payments/pay_TEST1")) return j({ id: "pay_TEST1", status: payStatus, order_id: "order_TEST1", amount: paidAmount, currency: "INR" });
+  return j({ error: { description: "not mocked" } }, 404);
 };
 
-function deps(db: Db) {
-  return { db, env, razorpay: new Razorpay(env, fakeFetch), kyc: new CashfreeDigiLocker(env, fakeFetch) };
-}
+const deps = (db: Db) => ({ db, env, razorpay: new Razorpay(env, fakeFetch), uidaiKeys: [TEST_KEY] });
 const post = (d: ReturnType<typeof deps>, body: unknown) =>
   handle(new Request("https://x/rental", { method: "POST", body: JSON.stringify(body) }), d).then(async (r) => ({ status: r.status, body: await r.json() }));
 
 const tomorrow = () => new Date(Date.now() + 24 * 3600_000).toISOString();
-const startBody = (over: Record<string, unknown> = {}) => ({
+const adult = { version: "V2" as const, name: "Rohan Patil", dob: "02-02-1995", mobile: "9822012345" };
+const startBody = async (over: Record<string, unknown> = {}, id = adult) => ({
   action: "start", plan_id: "3d", extra_controllers: 1, extra_games: 0, start_at: tomorrow(),
-  name: "Rohan", phone: "+91 98220 12345", email: "rohan@example.com", consent: true, ...over,
+  name: "Rohan Patil", phone: "+91 98220 12345", email: "rohan@example.com", consent: true,
+  qr: await makeQr(id, privateKey), ...over,
 });
 
 Deno.test("prices match the poster", () => {
@@ -82,82 +69,105 @@ Deno.test("prices match the poster", () => {
   assertEquals(quote("3d", 1, 0).total, 2900 + 250 + 2000);
   assertEquals(quote("1w", 1, 1).total, 3900 + 500 + 2000);
   assertEquals(quote("1m", 0, 0).total, 12000 + 5000);
-  assertEquals(quote("1m", 0, 0).totalPaise, 1700000);
 });
 
-Deno.test("full happy path: book → ID check → pay → paid", async () => {
-  cfStatus = "AUTHENTICATED"; aadhaarDob = "02-02-1995"; payStatus = "captured";
+Deno.test("QR decode: V2 and legacy layouts, signature, phone match", async () => {
+  const v2 = await parseSecureQr(await makeQr(adult, privateKey));
+  assertEquals(v2.version, "V2"); assertEquals(v2.name, "Rohan Patil"); assertEquals(v2.mobileLastFour, "2345");
+  assertEquals(await verifyUidaiSignature(v2, [TEST_KEY]), "TEST KEY");
+  assertEquals(await verifyUidaiSignature(v2, [forger.key]), null);
+  const legacy = await parseSecureQr(await makeQr({ ...adult, version: null, aadhaarLast4: "5677" }, privateKey));
+  assertEquals(legacy.version, null); assert(legacy.mobileHashHex);
+  const { phoneMatches } = await import("../supabase/functions/_shared/aadhaarQr.ts");
+  assertEquals(await phoneMatches(legacy, "9822012345"), true);
+  assertEquals(await phoneMatches(legacy, "9822012346"), false);
+  assertEquals(await verifyUidaiSignature(legacy, [TEST_KEY]), "TEST KEY");
+});
+
+Deno.test("real UIDAI keys are pinned and load", async () => {
+  assert(UIDAI_KEYS.length >= 2);
+  for (const k of UIDAI_KEYS) {
+    await crypto.subtle.importKey("spki", Uint8Array.from(atob(k.spki), (c) => c.charCodeAt(0)), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  }
+  // A QR signed with our test key must NOT pass the real UIDAI keys.
+  assertEquals(await verifyUidaiSignature(await parseSecureQr(await makeQr(adult, privateKey)), UIDAI_KEYS), null);
+});
+
+Deno.test("full happy path: QR check → pay → paid", async () => {
+  payStatus = "captured";
   const db = memDb(); const d = deps(db);
-
-  const s = await post(d, startBody());
+  const s = await post(d, await startBody());
   assertEquals(s.status, 200, JSON.stringify(s.body));
-  assert(s.body.kyc_url.includes("cashfree"));
   const { id, token } = s.body;
+  assertEquals(s.body.booking.id_verified, true);
+  assertEquals(s.body.booking.name, "Rohan Patil");
+  assertEquals(s.body.booking.total, 5150);
+  const row = db.rows[0];
+  assertEquals(row.id_phone_match, true); assertEquals(row.id_name_match, true);
+  assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
+  // No Aadhaar digits, reference id, photo or raw QR stored
+  const stored = JSON.stringify(row);
+  assert(!stored.includes("1234202612"), "reference id must not be stored");
+  assert(!("qr" in row));
 
-  // Paying before the ID check is refused
-  cfStatus = "PENDING";
-  const early = await post(d, { action: "create_order", id, token });
-  assertEquals(early.status, 400);
-
-  // Customer comes back from DigiLocker
-  cfStatus = "AUTHENTICATED";
-  const st = await post(d, { action: "status", id, token });
-  assertEquals(st.body.id_verified, true);
-  assertEquals(st.body.name, "Rohan Patil");
-  assertEquals(st.body.pan_verified, true);
-  assertEquals(st.body.total, 5150);
-  // Nothing sensitive stored or returned
-  assert(!JSON.stringify(db.rows[0]).includes("1234F"), "PAN number must not be stored");
-  assert(!JSON.stringify(db.rows[0]).includes("xxxxxxxx1234"), "Aadhaar number must not be stored");
-  assert(!("access_token" in st.body));
-
-  // Wrong token is refused
   assertEquals((await post(d, { action: "status", id, token: "nope" })).status, 404);
 
   const o = await post(d, { action: "create_order", id, token });
   assertEquals(o.status, 200, JSON.stringify(o.body));
   assertEquals(o.body.amount, 515000);
 
-  // A forged signature is refused
   const bad = await post(d, { action: "verify_payment", id, token, razorpay_order_id: "order_TEST1", razorpay_payment_id: "pay_TEST1", razorpay_signature: "f".repeat(64) });
   assertEquals(bad.status, 400);
 
-  // Amount mismatch is refused (fake Razorpay says ₹4,500 was paid, booking is ₹5,150)
   const sig = await hmacSha256Hex("secret123", "order_TEST1|pay_TEST1");
+  paidAmount = 450000; // wrong amount
   const mism = await post(d, { action: "verify_payment", id, token, razorpay_order_id: "order_TEST1", razorpay_payment_id: "pay_TEST1", razorpay_signature: sig });
   assertEquals(mism.status, 400);
-  assertEquals(db.rows[0].status, "payment_pending");
-});
-
-Deno.test("correct payment is marked paid, and the PS5 is then blocked for that time", async () => {
-  cfStatus = "AUTHENTICATED"; aadhaarDob = "02-02-1995"; payStatus = "authorized";
-  const db = memDb(); const d = deps(db);
-  // The fake Razorpay always reports ₹4,500 paid, so the booking total is set to ₹4,500 below.
-  const s = await post(d, startBody({ plan_id: "24h", extra_controllers: 2, extra_games: 3 })); // 1200 + 1250 + 2000 = 4450
-  const { id, token } = s.body;
-  await post(d, { action: "status", id, token });
-  db.rows[0].total_inr = 4500; // make the fake payment amount line up for this test
-  // re-quote happens in create_order, so patch after it:
-  await post(d, { action: "create_order", id, token });
-  db.rows[0].total_inr = 4500;
-  const sig = await hmacSha256Hex("secret123", "order_TEST1|pay_TEST1");
+  paidAmount = 515000; payStatus = "authorized"; // correct amount, needs capture
   const v = await post(d, { action: "verify_payment", id, token, razorpay_order_id: "order_TEST1", razorpay_payment_id: "pay_TEST1", razorpay_signature: sig });
   assertEquals(v.status, 200, JSON.stringify(v.body));
   assertEquals(v.body.paid, true);
-  assert(calls.some((c) => c.includes("/capture")), "authorized payment should be captured");
+  assert(calls.some((c) => c.endsWith("/capture")));
 
-  // Same time slot, second customer: no PS5 left (rental_units = 1)
-  const s2 = await post(d, startBody({ phone: "9876543210", plan_id: "12h" }));
+  // Same slot, rental_units = 1: next customer is told it's booked
+  const s2 = await post(d, await startBody({ phone: "9876543210", plan_id: "12h" }));
   assertEquals(s2.status, 409);
+});
+
+Deno.test("ID checks: forged, not-a-QR, under 18, phone/name mismatch flagged", async () => {
+  const db = memDb(); const d = deps(db);
+  const forged = await post(d, await startBody({ qr: await makeQr(adult, forger.privateKey) }));
+  assertEquals(forged.status, 400); assert(forged.body.error.includes("genuine"));
+  const junk = await post(d, await startBody({ qr: "12345678901234567890" }));
+  assertEquals(junk.status, 400); assert(junk.body.error.includes("isn't an Aadhaar"));
+  const none = await post(d, await startBody({ qr: "" }));
+  assertEquals(none.status, 400);
+  const kid = await post(d, await startBody({}, { ...adult, dob: "10-05-2010" }));
+  assertEquals(kid.status, 400); assert(kid.body.error.includes("18"));
+  assertEquals(db.rows.length, 0, "failed checks must not create bookings");
+
+  const other = await post(d, await startBody({ name: "Amit Shah", phone: "9000000001" }));
+  assertEquals(other.status, 200);
+  assertEquals(db.rows[0].id_phone_match, false);
+  assertEquals(db.rows[0].id_name_match, false);
+  assertEquals(other.body.booking.name, "Rohan Patil", "booking uses the name on the Aadhaar");
+});
+
+Deno.test("form checks", async () => {
+  const d = deps(memDb());
+  assertEquals((await post(d, await startBody({ consent: false }))).status, 400);
+  assertEquals((await post(d, await startBody({ phone: "12345" }))).status, 400);
+  assertEquals((await post(d, await startBody({ plan_id: "free" }))).status, 400);
+  assertEquals((await post(d, await startBody({ extra_controllers: 3 }))).status, 400);
+  assertEquals((await post(d, await startBody({ start_at: new Date().toISOString() }))).status, 400);
 });
 
 Deno.test("webhook: rejects bad signature, marks paid with good one", async () => {
   payStatus = "captured";
   const db = memDb(); const d = deps(db);
-  const s = await post(d, startBody({ plan_id: "24h" }));
-  await post(d, { action: "status", id: s.body.id, token: s.body.token });
+  const s = await post(d, await startBody({ plan_id: "24h", extra_controllers: 0 }));
   await post(d, { action: "create_order", id: s.body.id, token: s.body.token });
-  db.rows[0].total_inr = 4500;
+  paidAmount = 320000;
   const evt = JSON.stringify({ event: "payment.captured", payload: { payment: { entity: { id: "pay_TEST1", order_id: "order_TEST1" } } } });
   const bad = await handleWebhook(new Request("https://x", { method: "POST", body: evt, headers: { "x-razorpay-signature": "00" } }), d);
   assertEquals(bad.status, 401);
@@ -166,48 +176,12 @@ Deno.test("webhook: rejects bad signature, marks paid with good one", async () =
   assertEquals(db.rows[0].status, "paid");
 });
 
-Deno.test("under-18 is refused; consent and phone are checked", async () => {
-  cfStatus = "AUTHENTICATED"; aadhaarDob = "10-05-2010";
-  const db = memDb(); const d = deps(db);
-  const s = await post(d, startBody());
-  const st = await post(d, { action: "status", id: s.body.id, token: s.body.token });
-  assertEquals(st.body.status, "kyc_failed");
-  assert(String(st.body.kyc_message).includes("18"));
-  assertEquals((await post(d, startBody({ consent: false }))).status, 400);
-  assertEquals((await post(d, startBody({ phone: "12345" }))).status, 400);
-  assertEquals((await post(d, startBody({ plan_id: "free" }))).status, 400);
-  assertEquals((await post(d, startBody({ extra_games: 9 }))).status, 400);
-  assertEquals((await post(d, startBody({ start_at: new Date().toISOString() }))).status, 400);
-  aadhaarDob = "02-02-1995";
-});
-
-Deno.test("consent denied can retry, max 3 ID checks", async () => {
-  cfStatus = "CONSENT_DENIED";
-  const db = memDb(); const d = deps(db);
-  const s = await post(d, startBody({ phone: "9000000001" }));
-  const st = await post(d, { action: "status", id: s.body.id, token: s.body.token });
-  assertEquals(st.body.can_retry_kyc, true);
-  assert(st.body.kyc_message.includes("Allow"));
-  assertEquals((await post(d, { action: "kyc_start", id: s.body.id, token: s.body.token })).status, 200);
-  assertEquals((await post(d, { action: "kyc_start", id: s.body.id, token: s.body.token })).status, 200);
-  assertEquals((await post(d, { action: "kyc_start", id: s.body.id, token: s.body.token })).status, 429);
-  cfStatus = "AUTHENTICATED";
-});
-
-Deno.test("age parsing", () => {
+Deno.test("name matching and age parsing", () => {
+  assert(namesMatch("Rohan Patil", "ROHAN SURESH PATIL"));
+  assert(namesMatch("rohan", "Rohan Patil"));
+  assert(!namesMatch("Amit Shah", "Rohan Patil"));
   const now = new Date("2026-12-27T00:00:00Z");
   assertEquals(ageFrom("27-12-2008", undefined, now), 18);
   assertEquals(ageFrom("28-12-2008", undefined, now), 17);
   assertEquals(ageFrom("1995-02-02", undefined, now), 31);
-  assertEquals(ageFrom(undefined, "2008", now), 17); // year only: assume birthday at year end (safe side)
-});
-
-Deno.test("Cashfree x-cf-signature decrypts back to clientId.timestamp", async () => {
-  const { rsaOaepSha1Base64 } = await import("../supabase/functions/_shared/crypto.ts");
-  const kp = await crypto.subtle.generateKey({ name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-1" }, true, ["encrypt", "decrypt"]);
-  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", kp.publicKey));
-  const pem = "-----BEGIN PUBLIC KEY-----\n" + btoa(String.fromCharCode(...spki)).replace(/(.{64})/g, "$1\n") + "\n-----END PUBLIC KEY-----";
-  const sig = await rsaOaepSha1Base64(pem, "cf_id.1767000000");
-  const plain = await crypto.subtle.decrypt({ name: "RSA-OAEP" }, kp.privateKey, Uint8Array.from(atob(sig), (c) => c.charCodeAt(0)));
-  assertEquals(new TextDecoder().decode(plain), "cf_id.1767000000");
 });
