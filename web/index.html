@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a PS5 on rent · WAGMI Gaming, Undri</title>
+<meta name="description" content="Rent a PS5 with GTA VI for home in Undri, Pune. Pick a plan, verify your ID with DigiLocker and pay online. Pick up from WAGMI Gaming.">
+<link rel="icon" href="favicon.png">
+<script>
+  // ---- SETUP: paste your Supabase function address here (see SETUP.md, step 5) ----
+  window.WAGMI_API = "https://YOUR-PROJECT-REF.supabase.co/functions/v1/rental";
+</script>
+<style>
+@font-face{font-family:"Teko";src:url(fonts/Teko-Bold.ttf) format("truetype");font-weight:600 700;font-display:swap}
+@font-face{font-family:"Saira";src:url(fonts/Saira-Regular.ttf) format("truetype");font-weight:400 500;font-display:swap}
+@font-face{font-family:"Saira";src:url(fonts/Saira-SemiBold.ttf) format("truetype");font-weight:600 700;font-display:swap}
+:root{
+  --void:#0c0207; --panel:#160a10; --panel-2:#1f0e16; --line:#3a1a26;
+  --ink:#fff4f5; --muted:#c9aab3; --red:#da2d31; --red-text:#ff5a5e; --crimson:#9e1b22;
+  --ok:#3ccf7a; --warn:#ffb020;
+  --glow-red:0 0 18px rgba(218,45,49,.55);
+  --display:"Teko", "Saira", system-ui, sans-serif;
+  --body:"Saira", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html{background:var(--void);color:var(--ink);font:16px/1.5 var(--body);-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;
+  background:
+    linear-gradient(160deg, rgba(218,45,49,.14), transparent 38%) ,
+    repeating-linear-gradient(135deg, transparent 0 22px, rgba(218,45,49,.035) 22px 23px),
+    var(--void)}
+a{color:var(--red-text)}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 18px 80px}
+header{display:flex;align-items:center;gap:14px}
+header img{width:58px;height:auto;border-radius:6px}
+header .where{font-size:.9rem;color:var(--muted);line-height:1.3}
+header .where b{color:var(--ink);font-weight:600;display:block;letter-spacing:.02em}
+header .call{margin-left:auto;font-weight:600;color:var(--ink);text-decoration:none;border:1px solid var(--line);padding:8px 12px;border-radius:3px;font-size:.9rem;white-space:nowrap}
+header .call:hover{border-color:var(--red)}
+
+h1{font:700 clamp(3.2rem, 11vw, 6.2rem)/.86 var(--display);text-transform:uppercase;margin:34px 0 8px;letter-spacing:.005em;
+  text-shadow:0 0 22px rgba(255,255,255,.18)}
+h1 .band{display:inline-block;background:var(--red);color:#fff;padding:.06em .22em 0;transform:skewX(-8deg);box-shadow:var(--glow-red);margin-top:.08em}
+h1 .band span{display:inline-block;transform:skewX(8deg)}
+.lede{max-width:34em;color:var(--muted);margin:14px 0 0;font-size:1.04rem}
+.lede b{color:var(--ink);font-weight:600}
+
+.grid{display:grid;grid-template-columns:1fr;gap:22px;margin-top:30px}
+@media (min-width:900px){.grid{grid-template-columns:minmax(0,1fr) 340px;align-items:start}}
+
+section.step{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 18px 22px;margin-bottom:18px;position:relative}
+.step h2{font:700 2rem/1 var(--display);text-transform:uppercase;margin:0 0 14px;display:flex;align-items:baseline;gap:12px}
+.step h2 .n{font-size:1.15rem;color:#fff;background:var(--crimson);width:30px;height:30px;display:inline-grid;place-items:center;border-radius:2px;line-height:1;padding-top:3px;transform:translateY(-3px)}
+.step.locked > :not(h2):not(.picked){display:none}
+.picked{color:var(--muted);margin:0}
+.picked b{color:var(--ink)}
+.step.done h2 .n{background:var(--ok);color:#06160c}
+
+/* plans */
+.plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:620px){.plans{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.plan{position:relative}
+.plan input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.plan label{display:block;height:100%;overflow:hidden;border:1px solid var(--line);background:var(--panel-2);border-radius:3px;padding:12px 10px 11px;cursor:pointer;transition:border-color .15s, box-shadow .15s}
+.plan .t{font:600 1.35rem/1 var(--display);text-transform:uppercase;letter-spacing:.02em;color:var(--muted)}
+.plan .p{font:700 clamp(1.7rem, 2.5vw, 2.05rem)/1 var(--display);margin:6px 0 2px;white-space:nowrap}
+.plan .d{font-size:.78rem;color:var(--muted)}
+.plan .tag{position:absolute;top:-9px;right:8px;background:var(--red);color:#fff;font:600 .68rem/1 var(--body);padding:4px 6px 3px;border-radius:2px;transform:skewX(-8deg)}
+.plan input:checked + label{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red), var(--glow-red)}
+.plan input:checked + label .t{color:var(--ink)}
+.plan input:focus-visible + label{outline:2px solid #fff;outline-offset:2px}
+.plan:last-child{grid-column:1 / -1}
+@media (min-width:620px){.plan:last-child{grid-column:auto}}
+.incl{margin:12px 0 0;font-size:.9rem;color:var(--muted)}
+
+.row{display:flex;flex-wrap:wrap;gap:14px;margin-top:18px}
+.addon{flex:1 1 220px;display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px dashed var(--line);border-radius:3px;padding:10px 12px}
+.addon small{display:block;color:var(--muted)}
+.stepper{display:flex;align-items:center;gap:2px}
+.stepper button{width:36px;height:36px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font:600 1.2rem/1 var(--body);border-radius:2px;cursor:pointer}
+.stepper button:hover:not(:disabled){border-color:var(--red)}
+.stepper button:disabled{opacity:.35;cursor:default}
+.stepper output{min-width:30px;text-align:center;font-weight:600}
+
+label.f{display:block;font-size:.86rem;color:var(--muted);margin:16px 0 6px}
+input.in{width:100%;background:var(--void);border:1px solid var(--line);color:var(--ink);font:500 1rem var(--body);padding:12px;border-radius:3px;color-scheme:dark}
+input.in:focus{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(218,45,49,.25)}
+.two{display:grid;grid-template-columns:1fr;gap:0 14px}
+@media (min-width:620px){.two{grid-template-columns:1fr 1fr}}
+.hint{font-size:.82rem;color:var(--muted);margin:6px 0 0}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:18px;font-size:.9rem;color:var(--muted)}
+.check input{width:20px;height:20px;accent-color:var(--red);margin-top:2px;flex:none}
+details.terms{margin-top:10px;font-size:.86rem;color:var(--muted);border-left:2px solid var(--line);padding-left:12px}
+details.terms summary{cursor:pointer;color:var(--ink)}
+details.terms ul{padding-left:18px;margin:8px 0}
+
+.verified{display:flex;gap:12px;align-items:center;background:rgba(60,207,122,.08);border:1px solid rgba(60,207,122,.35);border-radius:3px;padding:12px 14px}
+.verified .tick{width:28px;height:28px;border-radius:50%;background:var(--ok);color:#06160c;display:grid;place-items:center;font-weight:700;flex:none}
+.notice{border:1px solid rgba(255,176,32,.45);background:rgba(255,176,32,.08);border-radius:3px;padding:12px 14px;margin-top:14px;font-size:.92rem}
+.error{border-color:rgba(255,90,94,.6);background:rgba(218,45,49,.1)}
+
+/* summary / ticket */
+aside{position:sticky;top:16px}
+.ticket{background:var(--panel);border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.ticket .head{background:var(--red);padding:12px 16px 8px;font:700 1.7rem/1 var(--display);text-transform:uppercase;color:#fff;box-shadow:var(--glow-red)}
+.ticket .body{padding:14px 16px 16px}
+.line{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed var(--line);font-size:.95rem}
+.line span:first-child{color:var(--muted)}
+.line.total{border:0;padding-top:12px;align-items:baseline}
+.line.total span:first-child{color:var(--ink);font-weight:600}
+.line.total span:last-child{font:700 2.6rem/1 var(--display)}
+.when{font-size:.86rem;color:var(--muted);margin:2px 0 8px}
+.dep{font-size:.8rem;color:var(--muted);margin:8px 0 14px}
+.btn{display:block;width:100%;border:0;border-radius:3px;background:var(--red);color:#fff;font:700 1.55rem/1 var(--display);text-transform:uppercase;letter-spacing:.03em;padding:15px 14px 11px;cursor:pointer;box-shadow:var(--glow-red);transition:transform .08s, filter .15s}
+.btn:hover:not(:disabled){filter:brightness(1.1)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{background:#4a2630;box-shadow:none;color:#c9aab3;cursor:not-allowed}
+.btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.btn.ghost{background:transparent;border:1px solid var(--line);box-shadow:none;font-size:1.25rem;margin-top:10px}
+.small{font-size:.8rem;color:var(--muted);margin:10px 0 0;text-align:center}
+
+.done-card{text-align:center;padding:26px 18px}
+.done-card .ref{font:700 3.4rem/1 var(--display);letter-spacing:.04em;margin:8px 0;text-shadow:0 0 18px rgba(255,255,255,.25)}
+.done-card p{color:var(--muted);margin:8px auto;max-width:30em}
+.paused{margin-top:24px}
+footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}.btn{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="logo.png" alt="WAGMI Gaming" width="58" height="64">
+    <div class="where"><b>WAGMI Gaming</b>Undri, Pune</div>
+    <a class="call" href="https://wa.me/919272399298">WhatsApp us</a>
+  </header>
+
+  <h1>Book a PS5<br><span class="band"><span>for home</span></span></h1>
+  <p class="lede">Pick a plan, check your ID with DigiLocker and pay online. Then pick up your PS5 from WAGMI Gaming, Undri. <b>Every plan comes with a PS5, FC and 2 controllers.</b></p>
+
+  <div id="paused" class="notice paused" hidden>Online booking is paused right now. Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> to book.</div>
+
+  <div class="grid" id="app">
+    <main>
+      <!-- STEP 1 -->
+      <section class="step" id="s1">
+        <h2><span class="n">1</span>Choose your plan</h2>
+        <p class="picked" id="picked" hidden></p>
+        <div class="plans" id="plans" role="radiogroup" aria-label="Rental plan"></div>
+        <p class="incl" id="incl"></p>
+        <div class="row" id="addons"></div>
+        <div class="two">
+          <div>
+            <label class="f" for="start">Pick-up date and time</label>
+            <input class="in" type="datetime-local" id="start" required>
+            <p class="hint">Pick up and return at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri.</p>
+          </div>
+          <div>
+            <label class="f">Return by</label>
+            <input class="in" id="returnBy" readonly tabindex="-1" aria-live="polite" placeholder="Pick a start time">
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 2 -->
+      <section class="step" id="s2">
+        <h2><span class="n">2</span>Your details and ID</h2>
+        <div id="detailsForm">
+          <div class="two">
+            <div><label class="f" for="name">Full name (as on Aadhaar)</label><input class="in" id="name" autocomplete="name" maxlength="60"></div>
+            <div><label class="f" for="phone">Mobile number</label><input class="in" id="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="98xxxxxxxx" maxlength="14"></div>
+          </div>
+          <label class="f" for="email">Email (for your receipt)</label>
+          <input class="in" id="email" type="email" autocomplete="email">
+          <label class="check"><input type="checkbox" id="consent">
+            <span>I'm 18 or older. I agree to share my Aadhaar (and PAN, if I have it) from DigiLocker so WAGMI Gaming can check my identity for this rental, and I accept the rental terms below.</span></label>
+          <details class="terms">
+            <summary>Rental terms and how we use your ID</summary>
+            <ul id="termsList">
+              <li>The security deposit (₹2,000, or ₹5,000 for the monthly plan) is refunded to the card, UPI or bank account you paid from, after you return the PS5, controllers, game and cables in the same condition.</li>
+              <li>Damage or missing items are deducted from the deposit.</li>
+              <li>Bring the same ID to pick-up. We may ask to see it.</li>
+              <li>If you cancel, the deposit is refunded in full. Rent is not refunded once paid.</li>
+              <li>We keep your name, date of birth and address from Aadhaar for this rental. We never store your Aadhaar or PAN number. The ID check is done by DigiLocker through our verification partner, Cashfree Payments.</li>
+            </ul>
+          </details>
+        </div>
+        <div id="kycState"></div>
+      </section>
+    </main>
+
+    <aside>
+      <div class="ticket" id="ticket">
+        <div class="head">Your booking</div>
+        <div class="body">
+          <div class="when" id="tWhen">Pick a plan and start time</div>
+          <div class="line"><span id="tPlan">Plan</span><span id="tRent">–</span></div>
+          <div class="line" id="tAddRow" hidden><span>Add-ons</span><span id="tAdd">–</span></div>
+          <div class="line"><span>Security deposit (refundable)</span><span id="tDep">–</span></div>
+          <div class="line total"><span>Pay now</span><span id="tTotal">–</span></div>
+          <p class="dep">You get the deposit back after you return the PS5.</p>
+          <button class="btn" id="go" disabled>Verify ID with DigiLocker</button>
+          <p class="small" id="goHint">Next you'll open DigiLocker and share your Aadhaar. It takes about a minute.</p>
+          <div id="msg" role="alert"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="done" hidden></div>
+
+  <footer>
+    WAGMI Gaming · 1st Floor, Evolve Squash Court, Bhintade Nagar, Bellagio, Undri, Pune 411060 ·
+    <a href="tel:+919272399298">+91 92723 99298</a> · <a href="mailto:wagmigaminglounge@gmail.com">wagmigaminglounge@gmail.com</a><br>
+    Payments by Razorpay. ID check by DigiLocker via Cashfree Payments.
+  </footer>
+</div>
+
+<script>
+(() => {
+  const API = window.WAGMI_API;
+  const $ = (id) => document.getElementById(id);
+  const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
+  const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const state = { plans: [], addons: {}, plan: null, c: 0, g: 0, booking: null, busy: false };
+
+  async function call(action, data = {}) {
+    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
+    const j = await r.json().catch(() => ({ error: "Network problem. Check your internet and try again." }));
+    if (!r.ok || j.error) throw new Error(j.error || "Something went wrong. Please try again.");
+    return j;
+  }
+  function say(text, kind = "error") {
+    $("msg").innerHTML = text ? `<div class="notice ${kind === "error" ? "error" : ""}">${text}</div>` : "";
+  }
+  function busy(on, label) {
+    state.busy = on; const b = $("go");
+    if (on) { b.dataset.label = b.textContent; b.innerHTML = `<span class="spin" aria-hidden="true"></span>${label || "Please wait"}`; b.disabled = true; }
+    else { b.textContent = b.dataset.label || b.textContent; refresh(); }
+  }
+
+  // ---------- step 1 ----------
+  function renderPlans() {
+    $("plans").innerHTML = state.plans.map((p) => `
+      <div class="plan">
+        <input type="radio" name="plan" id="p-${p.id}" value="${p.id}" ${p.id === "1m" ? "" : ""}>
+        <label for="p-${p.id}">
+          ${p.id === "1m" ? '<span class="tag">Best value</span>' : ""}
+          <div class="t">${p.label}</div>
+          <div class="p">${inr(p.rent)}</div>
+          <div class="d">${p.note}</div>
+        </label>
+      </div>`).join("");
+    document.querySelectorAll('input[name=plan]').forEach((el) =>
+      el.addEventListener("change", () => { state.plan = state.plans.find((p) => p.id === el.value); refresh(); }));
+    const a = state.addons;
+    $("addons").innerHTML = [["c", a.controller], ["g", a.game]].map(([k, x]) => `
+      <div class="addon"><div>${x.label}<small>+${inr(x.price)} each</small></div>
+        <div class="stepper">
+          <button type="button" data-k="${k}" data-d="-1" aria-label="Fewer ${x.label.toLowerCase()}s">−</button>
+          <output id="o-${k}">0</output>
+          <button type="button" data-k="${k}" data-d="1" aria-label="More ${x.label.toLowerCase()}s">+</button>
+        </div></div>`).join("");
+    $("addons").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const k = b.dataset.k, max = k === "c" ? a.controller.max : a.game.max;
+      state[k] = Math.min(max, Math.max(0, state[k] + Number(b.dataset.d))); refresh();
+    });
+  }
+
+  function startDate() { const v = $("start").value; return v ? new Date(v) : null; }
+  function setMinStart() {
+    const d = new Date(Date.now() + 70 * 60000); d.setSeconds(0, 0);
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    $("start").min = local;
+  }
+
+  function quote() {
+    if (!state.plan) return null;
+    const add = state.c * state.addons.controller.price + state.g * state.addons.game.price;
+    return { rent: state.plan.rent, add, dep: state.plan.deposit, total: state.plan.rent + add + state.plan.deposit };
+  }
+
+  function refresh() {
+    const b = state.booking;
+    const q = b ? { rent: b.rent, add: b.addons, dep: b.deposit, total: b.total } : quote();
+    document.querySelectorAll(".stepper button").forEach((btn) => {
+      const k = btn.dataset.k, max = k === "c" ? state.addons.controller.max : state.addons.game.max;
+      btn.disabled = !!b || (btn.dataset.d === "-1" ? state[k] <= 0 : state[k] >= max);
+    });
+    if ($("o-c")) { $("o-c").textContent = b ? b.extra_controllers : state.c; $("o-g").textContent = b ? b.extra_games : state.g; }
+    const s = b ? new Date(b.start_at) : startDate();
+    const planLabel = b ? b.plan.label : state.plan?.label;
+    const hours = b ? null : state.plan?.hours;
+    const e = b ? new Date(b.end_at) : (s && hours ? new Date(s.getTime() + hours * 3600000) : null);
+    $("returnBy").value = e ? fmt(e) : "";
+    $("tWhen").textContent = s && e ? `${fmt(s)} → ${fmt(e)}` : "Pick a plan and start time";
+    $("tPlan").textContent = planLabel ? `${planLabel} rent` : "Plan";
+    $("tRent").textContent = q ? inr(q.rent) : "–";
+    $("tAddRow").hidden = !(q && q.add);
+    $("tAdd").textContent = q ? inr(q.add) : "–";
+    $("tDep").textContent = q ? inr(q.dep) : "–";
+    $("tTotal").textContent = q ? inr(q.total) : "–";
+    if (state.busy) return;
+
+    const go = $("go");
+    if (!b) {
+      const ok = state.plan && s && $("name").value.trim().length > 1 && /^[6-9]\d{9}$/.test(phoneDigits()) && $("consent").checked;
+      go.disabled = !ok; go.textContent = "Verify ID with DigiLocker";
+      $("goHint").textContent = ok ? "Next you'll open DigiLocker and share your Aadhaar. It takes about a minute."
+        : "Fill in steps 1 and 2 to continue.";
+    } else if (b.paid) {
+      go.hidden = true; $("goHint").hidden = true;
+    } else if (b.id_verified) {
+      go.disabled = false; go.textContent = `Pay ${inr(b.total)}`;
+      $("goHint").textContent = "UPI, cards and netbanking via Razorpay.";
+    } else if (b.can_retry_kyc && !b.kyc_waiting) {
+      go.disabled = false; go.textContent = "Try DigiLocker again";
+      $("goHint").textContent = "";
+    } else {
+      go.disabled = true; $("goHint").textContent = "";
+    }
+  }
+  function phoneDigits() { return $("phone").value.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, ""); }
+
+  // ---------- booking state from server ----------
+  function lockForm(lock) {
+    $("s1").classList.toggle("locked", lock);
+    $("s1").classList.toggle("done", lock);
+    $("detailsForm").hidden = lock;
+    const b = state.booking, pk = $("picked");
+    pk.hidden = !(lock && b);
+    if (lock && b) {
+      const extras = [b.extra_controllers && `${b.extra_controllers} extra controller${b.extra_controllers > 1 ? "s" : ""}`,
+                      b.extra_games && `${b.extra_games} extra game${b.extra_games > 1 ? "s" : ""}`].filter(Boolean).join(", ");
+      pk.innerHTML = `<b>${esc(b.plan.label)}</b>${extras ? " + " + extras : ""}. Pick up ${fmt(new Date(b.start_at))}, return by ${fmt(new Date(b.end_at))}.`;
+    }
+  }
+  function renderBooking() {
+    const b = state.booking; if (!b) return;
+    lockForm(true);
+    const k = $("kycState");
+    if (b.paid) return showDone();
+    $("s2").classList.remove("done");
+    if (b.id_verified) {
+      $("s2").classList.add("done");
+      k.innerHTML = `<div class="verified"><div class="tick" aria-hidden="true">✓</div><div>
+        <b>ID verified: ${esc(b.name)}</b><br><span class="hint">Aadhaar checked via DigiLocker${b.pan_verified ? " · PAN checked" : ""}. Booking ${b.ref}</span></div></div>`;
+    } else if (b.kyc_waiting) {
+      k.innerHTML = `<div class="notice"><span class="spin" aria-hidden="true"></span>Checking your DigiLocker result… If you didn't finish in DigiLocker, tap “Try DigiLocker again”.</div>`;
+    } else if (b.status === "kyc_failed" || !b.can_retry_kyc) {
+      k.innerHTML = `<div class="notice error">${esc(b.kyc_message || "We couldn't verify your ID online.")} Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> and quote booking ${b.ref}.</div>`;
+    } else {
+      k.innerHTML = `<div class="notice">${esc(b.kyc_message || "Your ID check isn't finished yet.")}</div>`;
+    }
+    if (!b.paid) k.insertAdjacentHTML("beforeend", `<button type="button" class="btn ghost" id="fresh">Start a new booking instead</button>`);
+    const f = $("fresh"); if (f) f.onclick = () => { try { localStorage.removeItem("wagmiBooking"); } catch {} location.replace(location.pathname); };
+    refresh();
+  }
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function showDone() {
+    const b = state.booking;
+    $("app").hidden = true;
+    $("done").hidden = false;
+    $("done").innerHTML = `<section class="step done-card">
+      <h2 style="justify-content:center"><span class="n" style="background:var(--ok);color:#06160c">✓</span>You're booked</h2>
+      <div class="ref">${esc(b.ref)}</div>
+      <p><b>${esc(b.plan.label)}</b> · pick up ${fmt(new Date(b.start_at))}, return by ${fmt(new Date(b.end_at))}.</p>
+      <p>Paid ${inr(b.total)}, including the ${inr(b.deposit)} refundable deposit. Bring your Aadhaar to pick-up at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri.</p>
+      <p>Questions? WhatsApp <a href="https://wa.me/919272399298?text=${encodeURIComponent("Hi, my PS5 rental booking is " + b.ref)}">+91 92723 99298</a> with your booking code.</p>
+    </section>`;
+    try { localStorage.removeItem("wagmiBooking"); } catch {}
+  }
+
+  async function loadStatus(poll = 0) {
+    try {
+      state.booking = await call("status", { id: state.id, token: state.token });
+      renderBooking();
+      if (state.booking.kyc_waiting && poll < 20) setTimeout(() => loadStatus(poll + 1), 3000);
+    } catch (e) {
+      // An old saved booking that no longer exists: forget it and start fresh.
+      try { localStorage.removeItem("wagmiBooking"); } catch {}
+      state.id = state.token = null; state.booking = null; lockForm(false); refresh();
+      if (!/not found/i.test(e.message)) say(e.message);
+    }
+  }
+
+  // ---------- main button ----------
+  $("go").addEventListener("click", async () => {
+    say("");
+    const b = state.booking;
+    const returnUrl = location.origin + location.pathname;
+    try {
+      if (!b) {
+        busy(true, "Opening DigiLocker");
+        const r = await call("start", {
+          plan_id: state.plan.id, extra_controllers: state.c, extra_games: state.g,
+          start_at: startDate().toISOString(), name: $("name").value, phone: $("phone").value,
+          email: $("email").value, consent: $("consent").checked, return_url: returnUrl,
+        });
+        remember(r.id, r.token);
+        location.href = r.kyc_url;
+      } else if (b.id_verified && !b.paid) {
+        busy(true, "Opening payment");
+        await pay();
+      } else if (b.can_retry_kyc) {
+        busy(true, "Opening DigiLocker");
+        const r = await call("kyc_start", { id: state.id, token: state.token, return_url: returnUrl });
+        location.href = r.kyc_url;
+      }
+    } catch (e) { busy(false); say(e.message); }
+  });
+
+  function loadRazorpay() {
+    return new Promise((ok, no) => {
+      if (window.Razorpay) return ok();
+      const s = document.createElement("script"); s.src = "https://checkout.razorpay.com/v1/checkout.js";
+      s.onload = ok; s.onerror = () => no(new Error("Couldn't load the payment window. Check your internet and try again."));
+      document.head.appendChild(s);
+    });
+  }
+  async function pay() {
+    const [o] = await Promise.all([call("create_order", { id: state.id, token: state.token }), loadRazorpay()]);
+    const rz = new window.Razorpay({
+      key: o.key_id, order_id: o.order_id, amount: o.amount, currency: o.currency,
+      name: "WAGMI Gaming", description: o.description, image: new URL("logo.png", location.href).href,
+      prefill: { name: o.name, contact: "+91" + o.phone, email: o.email }, theme: { color: "#da2d31" },
+      handler: async (resp) => {
+        busy(true, "Confirming payment");
+        try {
+          state.booking = await call("verify_payment", { id: state.id, token: state.token, ...resp });
+          busy(false); renderBooking();
+        } catch (e) { busy(false); say(e.message); }
+      },
+      modal: { ondismiss: () => busy(false) },
+    });
+    rz.on("payment.failed", (r) => { busy(false); say(`Payment failed: ${esc(r.error?.description || "please try again")}. No money was taken for a failed payment.`); });
+    rz.open();
+  }
+
+  function remember(id, token) {
+    state.id = id; state.token = token;
+    try { localStorage.setItem("wagmiBooking", JSON.stringify({ id, token, at: Date.now() })); } catch {}
+  }
+
+  // ---------- start ----------
+  ["name", "phone", "email", "consent", "start"].forEach((id) => $(id).addEventListener("input", refresh));
+  $("consent").addEventListener("change", refresh);
+
+  (async () => {
+    setMinStart();
+    const qs = new URLSearchParams(location.search);
+    let saved = null;
+    if (qs.get("b") && qs.get("t")) {
+      remember(qs.get("b"), qs.get("t"));
+      history.replaceState(null, "", location.pathname); // keep the booking secret out of the address bar
+    } else {
+      try { saved = JSON.parse(localStorage.getItem("wagmiBooking") || "null"); } catch {}
+      if (saved && Date.now() - saved.at < 2 * 86400000) { state.id = saved.id; state.token = saved.token; }
+    }
+    try {
+      const p = await call("plans");
+      state.plans = p.plans; state.addons = p.addons;
+      $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000 (₹5,000 for 1 month), refunded when you return it.`;
+      renderPlans();
+      if (!p.open) { $("paused").hidden = false; $("app").hidden = true; return; }
+    } catch (e) { say("Couldn't load prices. " + e.message); return; }
+    if (state.id) await loadStatus();
+    refresh();
+  })();
+})();
+</script>
+</body>
+</html>

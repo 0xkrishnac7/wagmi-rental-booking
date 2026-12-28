@@ -1,0 +1,55 @@
+# Every push to main: test, deploy the booking API to Supabase, publish the page on GitHub Pages.
+# Needs (GitHub repo → Settings → Secrets and variables → Actions):
+#   secret   SUPABASE_ACCESS_TOKEN  (supabase.com → Account → Access Tokens)
+#   variable SUPABASE_PROJECT_REF   (the 20-letter code in your Supabase project's address)
+name: deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: { group: deploy, cancel-in-progress: false }
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
+      - run: deno test -A tests/flow_test.ts
+
+  api:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - name: Deploy Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase functions deploy rental --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt
+          supabase functions deploy razorpay-webhook --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt
+
+  page:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Point the page at this project's API
+        run: |
+          sed -i "s#https://YOUR-PROJECT-REF.supabase.co#https://${{ vars.SUPABASE_PROJECT_REF }}.supabase.co#" web/index.html
+          grep -q "${{ vars.SUPABASE_PROJECT_REF }}.supabase.co" web/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web }
+      - id: d
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,9 @@
+project_id = "wagmi-rental"
+
+# The page and Razorpay call these functions without a Supabase login.
+# Each function checks its own secret instead (booking link token / Razorpay signature).
+[functions.rental]
+verify_jwt = false
+
+[functions.razorpay-webhook]
+verify_jwt = false
