@@ -21,12 +21,13 @@ Customer's phone ──► Booking page (GitHub Pages, free)
   The server checks UIDAI's digital signature against UIDAI's own certificates (pinned in
   `supabase/functions/_shared/uidaiKeys.ts`), checks the customer is 18+, and flags if the mobile
   registered with Aadhaar or the name doesn't match what they typed (`id_phone_match`, `id_name_match`).
-- No Aadhaar number, reference ID, photo or QR is ever stored. We keep name, date of birth and address.
+- Customers upload Aadhaar front + back; the QR is read from those photos on their phone and checked
+  on the server. The photos are stored in the private `rental-docs` bucket (only you can see them).
 - The database can't be read from the internet: only the booking API can.
 - All keys live in Supabase secrets. Nothing secret is in this code.
 - Max 4 bookings per phone number per day.
 - Pick-up or delivery: delivery ₹200 one way, ₹300 both ways, free on 1 Week and 1 Month
-  (`HANDOVER` in `pricing.ts`). Customer photos and address proofs go to a private storage bucket.
+  (`HANDOVER` in `pricing.ts`). Aadhaar photos, customer photos and address proofs go to a private storage bucket.
 - A PS5 can't be double-booked (`rental_units` = how many you rent out at once, set to 6).
 
 ---
@@ -40,7 +41,7 @@ Do everything in **test mode** first. No real money moves until step 7.
    Pick a strong database password and save it in your password manager.
    *Do not use the BYOB project.*
 2. Open **SQL Editor** → **New query**. Paste everything from
-   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql` and `004_form_fields.sql`.
+   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql`, `004_form_fields.sql` and `005_aadhaar_photos.sql`.
 3. Note your **project ref**: the 20 letters in the address, e.g. `https://supabase.com/dashboard/project/abcdefghijklmnopqrst`.
 
 ### 2. Razorpay test keys
@@ -92,7 +93,7 @@ Check the booking in Supabase → **Table Editor → rental_bookings_staff**.
 |---|---|
 | See bookings | Supabase → Table Editor → `rental_bookings_staff` (newest first). At pick-up, check the Aadhaar shown matches `name`; look twice if `id_phone_match` or `id_name_match` is false |
 | Mark picked up / returned | Table Editor → `rental_bookings` → set `status` to `active` / `returned` |
-| See the customer photo / address proof | Supabase → **Storage → rental-docs** → folder named with the booking code |
+| See Aadhaar photos / customer photo / address proof | Supabase → **Storage → rental-docs** → folder named with the booking code |
 | Refund the deposit | Razorpay → Payments → search the booking code (e.g. WG-7K3P9) → **Refund** → Partial → deposit amount. Put the amount in `deposit_refunded_inr` |
 | Deduct damage | Refund less than the deposit, note why in `staff_notes` |
 | Pause online bookings | Table Editor → `rental_settings` → `bookings_open` = `false` |

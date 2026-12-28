@@ -84,6 +84,9 @@ async function startAction(b: any, deps: Deps) {
   const selfie = jpegFrom(b.selfie, "photo of you");
   if (!selfie) throw new UserError("Add a clear photo of yourself.");
   const addressProof = jpegFrom(b.address_proof, "address proof");
+  const aadhaarFront = jpegFrom(b.aadhaar_front, "Aadhaar front");
+  const aadhaarBack = jpegFrom(b.aadhaar_back, "Aadhaar back");
+  if (!aadhaarFront || !aadhaarBack) throw new UserError("Upload photos of the front and back of your Aadhaar.");
 
   const start = new Date(String(b.start_at ?? ""));
   if (isNaN(start.getTime())) throw new UserError("Pick a start date and time.");
@@ -105,6 +108,8 @@ async function startAction(b: any, deps: Deps) {
   const ref = bookingRef();
   await db.uploadDoc(`${ref}/photo.jpg`, selfie, "image/jpeg");
   if (addressProof) await db.uploadDoc(`${ref}/address-proof.jpg`, addressProof, "image/jpeg");
+  await db.uploadDoc(`${ref}/aadhaar-front.jpg`, aadhaarFront, "image/jpeg");
+  await db.uploadDoc(`${ref}/aadhaar-back.jpg`, aadhaarBack, "image/jpeg");
 
   const row = await db.insert({
     ref, access_token: randomToken(), status: "verified",
@@ -114,6 +119,7 @@ async function startAction(b: any, deps: Deps) {
     alt_contact_name: altName, alt_contact_phone: altPhone, address, pincode,
     handover: q.handover, delivery_fee_inr: q.delivery, extra_games_note: gamesNote || null,
     selfie_path: `${ref}/photo.jpg`, address_proof_path: addressProof ? `${ref}/address-proof.jpg` : null,
+    aadhaar_front_path: `${ref}/aadhaar-front.jpg`, aadhaar_back_path: `${ref}/aadhaar-back.jpg`,
     declared_at: now.toISOString(),
     kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
     id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
@@ -124,7 +130,7 @@ async function startAction(b: any, deps: Deps) {
 }
 
 export async function checkAadhaarQr(digits: string, phone: string, typedName: string, now: Date, keys: UidaiKey[]) {
-  if (!digits) throw new UserError("Add a photo or screenshot of your Aadhaar QR code.");
+  if (!digits) throw new UserError("We couldn't read the QR code on your Aadhaar. Retake the back photo so the QR is clear.");
   let qr;
   try {
     qr = await parseSecureQr(digits);
@@ -132,7 +138,7 @@ export async function checkAadhaarQr(digits: string, phone: string, typedName: s
     if (e instanceof QrError && e.message === "unsupported_version") {
       throw new UserError(`This Aadhaar QR is a newer type we can't read yet. ${CALL}`);
     }
-    throw new UserError("That isn't an Aadhaar secure QR code. Use the big QR code on your Aadhaar card, e-Aadhaar PDF or the Aadhaar app.");
+    throw new UserError("That isn't an Aadhaar secure QR code. Retake the back of your Aadhaar so its big QR code is clear.");
   }
   const signer = await verifyUidaiSignature(qr, keys);
   if (!signer) {

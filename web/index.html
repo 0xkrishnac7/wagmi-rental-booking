@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Book a PS5 on rent · WAGMI Gaming, Undri</title>
-<meta name="description" content="Rent a PS5 with GTA VI for home in Undri, Pune. Pick a plan, verify your ID with your Aadhaar QR and pay online. Pick up from WAGMI Gaming.">
+<meta name="description" content="Rent a PS5 with GTA VI for home in Undri, Pune. Pick a plan, upload your Aadhaar and pay online. Pick up from WAGMI Gaming.">
 <link rel="icon" href="favicon.png">
 <script>
   // ---- SETUP: paste your Supabase function address here (see SETUP.md, step 5) ----
@@ -101,6 +101,8 @@ details.terms ul{padding-left:18px;margin:8px 0}
 .idbox .row label:hover{border-color:var(--red)}
 .idbox .row label:focus-within{outline:2px solid #fff;outline-offset:2px}
 .idbox input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.side{margin-top:12px}
+.side + .side{border-top:1px dashed var(--line);padding-top:12px}
 .idbox .where{font-size:.84rem;color:var(--muted);margin:8px 0 0;padding-left:18px}
 .qrstate{margin-top:10px;font-size:.92rem}
 .opts{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}
@@ -163,7 +165,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   </header>
 
   <h1>Book a PS5<br><span class="band"><span>for home</span></span></h1>
-  <p class="lede">Pick a plan, scan your Aadhaar QR and pay online. Then pick up your PS5 from WAGMI Gaming, Undri. <b>Every plan comes with a PS5, FC and 2 controllers.</b></p>
+  <p class="lede">Pick a plan, upload your Aadhaar and pay online. Then pick up your PS5 from WAGMI Gaming, Undri. <b>Every plan comes with a PS5, FC and 2 controllers.</b></p>
 
   <div id="paused" class="notice paused" hidden>Online booking is paused right now. Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> to book.</div>
 
@@ -218,16 +220,27 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             <div></div>
           </div>
           <div class="idbox">
-            <b>Your Aadhaar QR code</b>
-            <p class="hint" style="margin-top:4px">We read the big QR code on your Aadhaar to confirm it's genuine and that you're 18+. The picture stays on your phone.</p>
-            <div class="row">
-              <label>Take a photo<input type="file" id="qrCam" accept="image/*" capture="environment"></label>
-              <label>Upload a screenshot<input type="file" id="qrFile" accept="image/*"></label>
+            <b>Your Aadhaar card: front and back</b>
+            <p class="hint" style="margin-top:4px"><b style="color:var(--ink)">The QR code must be clear.</b> We read it to confirm your Aadhaar is genuine and that you're 18+. Lay the card flat in good light, avoid glare, and keep the whole QR sharp and in the photo.</p>
+            <div class="side">
+              <b>Front</b>
+              <div class="row">
+                <label>Take a photo<input type="file" id="frontCam" accept="image/*" capture="environment"></label>
+                <label>Upload a photo<input type="file" id="frontFile" accept="image/*"></label>
+              </div>
+              <div id="frontState" aria-live="polite"></div>
+            </div>
+            <div class="side">
+              <b>Back (with the QR code)</b>
+              <div class="row">
+                <label>Take a photo<input type="file" id="backCam" accept="image/*" capture="environment"></label>
+                <label>Upload a photo<input type="file" id="backFile" accept="image/*"></label>
+              </div>
+              <div id="backState" aria-live="polite"></div>
             </div>
             <ul class="where">
-              <li>Aadhaar card or PVC card: the QR on the back</li>
-              <li>e-Aadhaar PDF: screenshot the large QR on the page</li>
-              <li>mAadhaar app: tap "Show QR code" and screenshot it</li>
+              <li>Aadhaar card or PVC card: the QR is on the back</li>
+              <li>e-Aadhaar PDF: upload a screenshot of each half; the big QR is on the right</li>
             </ul>
             <div class="qrstate" id="qrState" aria-live="polite"></div>
           </div>
@@ -250,7 +263,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             <div id="proofState" aria-live="polite"></div>
           </div>
           <label class="check"><input type="checkbox" id="consent">
-            <span>I confirm these details are true. I agree to return the PS5 and accessories in the same condition, pay for any damage or loss, and pay the refundable security deposit. I'm 18 or older, I agree to WAGMI Gaming reading my Aadhaar QR to check my identity, and I accept the rental terms below.</span></label>
+            <span>I confirm these details are true. I agree to return the PS5 and accessories in the same condition, pay for any damage or loss, and pay the refundable security deposit. I'm 18 or older, I agree to WAGMI Gaming checking my Aadhaar and keeping a copy for this rental, and I accept the rental terms below.</span></label>
           <details class="terms">
             <summary>Rental terms and how we use your ID</summary>
             <ul id="termsList">
@@ -258,7 +271,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
               <li>Damage or missing items are deducted from the deposit.</li>
               <li>Bring the same Aadhaar to pick-up. We check it matches you.</li>
               <li>If you cancel, the deposit is refunded in full. Rent is not refunded once paid.</li>
-              <li>Your Aadhaar QR is read on your phone. We check UIDAI's digital signature and keep only your name, date of birth and address for this rental, plus your photo and address proof, stored privately. We never store your Aadhaar number or the QR.</li>
+              <li>We check the QR on your Aadhaar against UIDAI's digital signature. Your Aadhaar photos, your photo and address proof are stored privately, seen only by WAGMI Gaming staff, and used only for this rental.</li>
             </ul>
           </details>
         </div>
@@ -290,7 +303,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   <footer>
     WAGMI Gaming · 1st Floor, Evolve Squash Court, Bhintade Nagar, Bellagio, Undri, Pune 411060 ·
     <a href="tel:+919272399298">+91 92723 99298</a> · <a href="mailto:wagmigaminglounge@gmail.com">wagmigaminglounge@gmail.com</a><br>
-    Payments by Razorpay. ID check: UIDAI-signed Aadhaar QR, read on your own phone.
+    Payments by Razorpay. ID check: Aadhaar QR verified against UIDAI's digital signature.
   </footer>
 </div>
 
@@ -300,7 +313,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aFront: null, aBack: null, qrFrom: null };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -433,7 +446,9 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (alt === phoneDigits()) return "a different alternate number";
     if ($("address").value.trim().length < 10) return "your current address";
     if (!/^[1-9]\d{5}$/.test($("pincode").value.trim())) return "pincode";
-    if (!state.qr) return "your Aadhaar QR";
+    if (!state.aFront) return "Aadhaar front photo";
+    if (!state.aBack) return "Aadhaar back photo";
+    if (!state.qr) return "a clear Aadhaar QR (retake the back photo)";
     if (!state.selfie) return "a photo of you";
     if (!$("consent").checked) return "the declaration tick";
     return "";
@@ -461,7 +476,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (b.id_verified) {
       $("s2").classList.add("done");
       k.innerHTML = `<div class="verified"><div class="tick" aria-hidden="true">✓</div><div>
-        <b>ID verified: ${esc(b.name)}</b><br><span class="hint">Aadhaar QR checked against UIDAI's digital signature. Booking ${b.ref}</span></div></div>`;
+        <b>ID verified: ${esc(b.name)}</b><br><span class="hint">Aadhaar checked against UIDAI's digital signature. Booking ${b.ref}</span></div></div>`;
     } else {
       k.innerHTML = `<div class="notice error">We couldn't verify your ID online. Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> and quote booking ${b.ref}.</div>`;
     }
@@ -514,9 +529,10 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           alt_name: $("altName").value, alt_phone: $("altPhone").value,
           address: $("address").value, pincode: $("pincode").value,
           selfie: state.selfie, address_proof: state.proof,
+          aadhaar_front: state.aFront, aadhaar_back: state.aBack,
         });
         remember(r.id, r.token);
-        state.qr = state.selfie = state.proof = null; // not needed any more
+        state.qr = state.selfie = state.proof = state.aFront = state.aBack = null; // not needed any more
         state.booking = r.booking;
         busy(false);
         renderBooking();
@@ -578,32 +594,51 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     return zxingReady;
   }
   function qrSay(text, cls = "") { const el = $("qrState"); el.className = "qrstate " + cls; el.innerHTML = text; }
-  async function readQr(file) {
+  /** Finds the Aadhaar secure QR (one very long number) in a picture. Uses the full-size original. */
+  async function findAadhaarQr(file) {
+    const Z = await loadZxing();
+    const results = await Z.readBarcodes(file, { formats: ["QRCode"], tryHarder: true, maxNumberOfSymbols: 4 });
+    const nums = results.map((r) => (r.text || "").trim()).filter((t) => /^\d{500,}$/.test(t)).sort((x, y) => y.length - x.length);
+    if (nums.length) return { qr: nums[0] };
+    if (results.some((r) => /<\?xml|PrintLetterBarcodeData/i.test(r.text || ""))) return { old: true };
+    return {};
+  }
+  async function addAadhaarSide(side, file) {
     if (!file) return;
-    state.qr = null; refresh();
+    const key = side === "front" ? "aFront" : "aBack";
+    const box = side + "State";
+    $(box).innerHTML = '<div class="thumb"><span class="spin" aria-hidden="true"></span>Preparing photo…</div>';
+    if (state.qrFrom === side) state.qr = state.qrFrom = null;
+    refresh();
+    try {
+      state[key] = await shrink(file, 1800, 0.85);
+      $(box).innerHTML = `<div class="thumb"><img src="${state[key]}" alt="">✓ ${side === "front" ? "Front" : "Back"} added</div>`;
+      refresh();
+    } catch (err) { state[key] = null; $(box).innerHTML = `<div class="qrstate bad">${esc(err.message)}</div>`; refresh(); return; }
+    if (state.qr) { refresh(); return; }
     qrSay('<span class="spin" aria-hidden="true"></span>Reading the QR code…');
     try {
-      const Z = await loadZxing();
-      const results = await Z.readBarcodes(file, { formats: ["QRCode"], tryHarder: true, maxNumberOfSymbols: 4 });
-      // An Aadhaar secure QR is one very long number. Pick the longest numeric code in the picture.
-      const nums = results.map((r) => (r.text || "").trim()).filter((t) => /^\d{500,}$/.test(t)).sort((a, b) => b.length - a.length);
-      if (nums.length) {
-        state.qr = nums[0];
-        qrSay("✓ Aadhaar QR read. We check it's genuine when you continue.", "ok");
-      } else if (results.some((r) => /<\?xml|PrintLetterBarcodeData/i.test(r.text || ""))) {
-        qrSay("That's an old-style Aadhaar QR without UIDAI's signature. Download a fresh e-Aadhaar from myaadhaar.uidai.gov.in and screenshot its QR.", "bad");
-      } else if (results.length) {
-        qrSay("That QR isn't an Aadhaar QR. Use the big QR code on your Aadhaar.", "bad");
+      const r = await findAadhaarQr(file);
+      if (r.qr) {
+        state.qr = r.qr; state.qrFrom = side;
+        qrSay("✓ QR code read. We check it's genuine when you continue.", "ok");
+      } else if (r.old) {
+        qrSay("This Aadhaar has an old-style QR without UIDAI's signature. Download a fresh e-Aadhaar from myaadhaar.uidai.gov.in and upload screenshots of it.", "bad");
+      } else if (side === "back" || state.aBack) {
+        qrSay("We couldn't read the QR code. Retake the back photo: card flat, good light, no glare, and the whole QR sharp and large in the photo.", "bad");
       } else {
-        qrSay("Couldn't find a QR code in that picture. Try again with the QR filling most of the photo, in good light and in focus.", "bad");
+        qrSay("");
       }
     } catch (e) {
       qrSay(esc(e.message || "Couldn't read that picture. Try another photo."), "bad");
     }
     refresh();
   }
-  ["qrCam", "qrFile"].forEach((id) => $(id).addEventListener("change", (e) => { readQr(e.target.files[0]); e.target.value = ""; }));
-  ["qrCam", "qrFile"].forEach((id) => $(id).addEventListener("click", () => { loadZxing().catch(() => {}); }));
+  ["front", "back"].forEach((side) => ["Cam", "File"].forEach((kind) => {
+    const el = $(side + kind);
+    el.addEventListener("click", () => { loadZxing().catch(() => {}); });
+    el.addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; addAadhaarSide(side, f); });
+  }));
 
   // ---------- start ----------
   ["name", "phone", "email", "consent", "startDate", "startTime", "altName", "altPhone", "address", "pincode", "gamesNote"]

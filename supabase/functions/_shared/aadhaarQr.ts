@@ -8,8 +8,8 @@
 //   Legacy layout:  16 fields, photo, [email hash], [mobile hash], signature
 //   V2/V3/V5:       "V2", 16 fields, last 4 digits of mobile, photo, signature
 //
-// We never store the reference id (it contains the last 4 digits of the Aadhaar number),
-// the photo, or the raw QR.
+// We don't store the decoded reference id, the QR's photo or the raw QR. (The customer's
+// Aadhaar photos are stored privately in the rental-docs bucket, with their consent.)
 
 import type { UidaiKey } from "./uidaiKeys.ts";
 
