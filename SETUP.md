@@ -31,7 +31,7 @@ Customer's phone ──► Booking page (GitHub Pages, free)
 
 ## Setup (about 45 minutes, once)
 
-Do everything in **test mode** first. No real money moves until step 8.
+Do everything in **test mode** first. No real money moves until step 7.
 
 ### 1. Create a new Supabase project
 1. Go to supabase.com → **New project**. Name: `wagmi-rental`. Region: **Mumbai**.
