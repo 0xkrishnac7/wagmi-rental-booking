@@ -154,3 +154,58 @@ export function formatQrAddress(a: Record<string, string>): string {
   const dedup = parts.filter((p, i) => parts.indexOf(p) === i);
   return dedup.join(", ") + (a.pc ? ` - ${a.pc}` : "");
 }
+
+// ---------------- Address check ----------------
+// The address matches when the pincode is the same AND at least 70% of the words the customer
+// typed are found in the Aadhaar address (small spelling differences allowed).
+export const ADDRESS_MATCH_THRESHOLD = 0.7;
+
+const ADDRESS_STOPWORDS = new Set([
+  "near", "nr", "opp", "opposite", "behind", "beside", "next", "to", "the", "of", "and", "at", "in", "on",
+  "flat", "no", "house", "plot", "road", "rd", "street", "st", "lane", "marg", "post", "po", "dist",
+  "district", "tal", "taluka", "tehsil", "india", "s", "o", "w", "d", "c", "co", "so", "wo", "do",
+]);
+
+export function addressTokens(text: string): string[] {
+  return String(text ?? "").toLowerCase()
+    .replace(/\b\d{6}\b/g, " ")          // pincode is checked separately
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((t) => t && (t.length >= 2 || /\d/.test(t)) && !ADDRESS_STOPWORDS.has(t));
+}
+
+function levenshtein(a: string, b: string): number {
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0]; dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+function tokenMatches(t: string, pool: string[]): boolean {
+  for (const p of pool) {
+    if (p === t) return true;
+    if (t.length >= 4 && p.length >= 4 && (p.includes(t) || t.includes(p))) return true;
+    if (t.length >= 4 && p.length >= 4 && 1 - levenshtein(t, p) / Math.max(t.length, p.length) >= 0.8) return true;
+  }
+  return false;
+}
+
+/** Share (0..1) of the typed address's words that appear in the Aadhaar address. */
+export function addressScore(typed: string, aadhaar: Record<string, string>): number {
+  const pool = addressTokens(Object.entries(aadhaar).filter(([k]) => k !== "pc" && k !== "careof").map(([, v]) => v).join(" "));
+  const words = [...new Set(addressTokens(typed))];
+  if (!words.length || !pool.length) return 0;
+  return words.filter((w) => tokenMatches(w, pool)).length / words.length;
+}
+
+export function addressCheck(typedAddress: string, typedPin: string, aadhaar: Record<string, string>) {
+  const pinMatch = !!aadhaar.pc && String(typedPin).trim() === String(aadhaar.pc).trim();
+  const score = addressScore(typedAddress, aadhaar);
+  return { pinMatch, score: Math.round(score * 100), match: pinMatch && score >= ADDRESS_MATCH_THRESHOLD };
+}

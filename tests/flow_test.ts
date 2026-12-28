@@ -113,7 +113,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(s.body.booking.name, "Rohan Patil");
   assertEquals(s.body.booking.total, 5150);
   const row = db.rows[0];
-  assertEquals(row.id_phone_match, true); assertEquals(row.id_name_match, true);
+  assertEquals(row.id_phone_match, true); assertEquals(row.id_name_match, true); assertEquals(row.id_address_match, true);
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
@@ -177,6 +177,50 @@ Deno.test("delivery fee is charged on short plans and saved", async () => {
   assert(db.rows[0].address_proof_path.endsWith("address-proof.jpg"));
   const o = await post(d, { action: "create_order", id: s.body.id, token: s.body.token });
   assertEquals(o.body.amount, 350000);
+});
+
+Deno.test("address check: different pincode needs address proof", async () => {
+  const db = memDb(); const d = deps(db);
+  const noProof = await post(d, await startBody({ pincode: "411048" }));
+  assertEquals(noProof.status, 400); assert(noProof.body.error.includes("address proof"), noProof.body.error);
+  assertEquals(db.rows.length, 0);
+  const withProof = await post(d, await startBody({ pincode: "411048", address_proof: fakeJpeg() }));
+  assertEquals(withProof.status, 200, JSON.stringify(withProof.body));
+  assertEquals(db.rows[0].id_address_match, false);
+  assert(db.rows[0].address_proof_path);
+});
+
+Deno.test("address check: pincode + 70% of typed words", async () => {
+  const { addressCheck } = await import("../supabase/functions/_shared/aadhaarQr.ts");
+  const aad = { house: "B-402", street: "Undri Road", landmark: "Near Bellagio", loc: "Bhintade Nagar", vtc: "Undri",
+    po: "Undri", subdist: "Haveli", dist: "Pune", state: "Maharashtra", pc: "411060" };
+  // Same place, written differently (spacing, abbreviations, small typo)
+  assertEquals(addressCheck("B 402, Bellagio Society, Bhintade Ngr, Undri Rd, Pune", "411060", aad).match, true);
+  assertEquals(addressCheck("Flat B-402, Belagio, Bhintade Nagar, Undri, Pune", "411060", aad).match, true);
+  // Different address, same pincode
+  const other = addressCheck("Flat 12, Marvel Bounty, Kondhwa Annex, Pune", "411060", aad);
+  assertEquals(other.match, false); assert(other.score < 70, String(other.score));
+  // Right words, wrong pincode
+  assertEquals(addressCheck("B-402, Bellagio, Bhintade Nagar, Undri, Pune", "411048", aad).match, false);
+});
+
+Deno.test("address mismatch makes the address proof compulsory", async () => {
+  const db = memDb(); const d = deps(db);
+  const diff = { address: "Flat 12, Marvel Bounty, Kondhwa Annex, Pune", pincode: "411048" };
+  const no = await post(d, await startBody(diff));
+  assertEquals(no.status, 400); assert(no.body.error.includes("address proof"), no.body.error);
+  assertEquals(db.rows.length, 0);
+  const yes = await post(d, await startBody({ ...diff, address_proof: fakeJpeg() }));
+  assertEquals(yes.status, 200, JSON.stringify(yes.body));
+  assertEquals(db.rows[0].id_address_match, false); assertEquals(db.rows[0].id_pincode_match, false);
+  // Page pre-check
+  const chk = await post(d, { action: "check_address", qr: await makeQr(adult, privateKey), ...diff });
+  assertEquals(chk.body.proof_required, true);
+  const ok = await post(d, { action: "check_address", qr: await makeQr(adult, privateKey), address: "B-402 Bellagio, Bhintade Nagar, Undri", pincode: "411060" });
+  assertEquals(ok.body.proof_required, false); assertEquals(ok.body.score, 100);
+  // A forged QR never says "not needed"
+  const forged = await post(d, { action: "check_address", qr: await makeQr(adult, forger.privateKey), address: "B-402 Bellagio", pincode: "411060" });
+  assertEquals(forged.body.proof_required, true);
 });
 
 Deno.test("form checks", async () => {

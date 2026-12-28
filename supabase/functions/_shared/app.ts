@@ -7,7 +7,7 @@
 import { ADDONS, FREE_DELIVERY_FROM_HOURS, HANDOVER, INCLUDED, PLANS, getPlan, quote, UserError } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
 import { ageFrom, Env, Razorpay } from "./providers.ts";
-import { formatQrAddress, parseSecureQr, phoneMatches, QrError, verifyUidaiSignature } from "./aadhaarQr.ts";
+import { addressCheck, formatQrAddress, parseSecureQr, phoneMatches, QrError, verifyUidaiSignature } from "./aadhaarQr.ts";
 import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
@@ -36,6 +36,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     switch (action) {
       case "plans":          return reply(await plansAction(deps));
       case "start":          return reply(await startAction(body, deps));
+      case "check_address":  return reply(await checkAddressAction(body, deps));
       case "status":         return reply(publicView(await load(body, deps.db)));
       case "create_order":   return reply(await createOrderAction(body, deps));
       case "verify_payment": return reply(await verifyPaymentAction(body, deps));
@@ -101,6 +102,11 @@ async function startAction(b: any, deps: Deps) {
 
   // ---- ID check: Aadhaar Secure QR, verified against UIDAI's own signing keys ----
   const id = await checkAadhaarQr(String(b.qr ?? ""), phone, typedName, now, deps.uidaiKeys ?? UIDAI_KEYS);
+  // ---- Address check: same pincode AND >= 70% of the typed address words on the Aadhaar, else proof is compulsory ----
+  const addr = addressCheck(address, pincode, id.rawAddress);
+  if (!addr.match && !addressProof) {
+    throw new UserError("Your address doesn't match your Aadhaar, so an address proof (utility bill or rent agreement) is needed. Add it and try again.");
+  }
 
   await assertAvailable(db, s, start.toISOString(), end.toISOString());
 
@@ -124,6 +130,7 @@ async function startAction(b: any, deps: Deps) {
     kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
     id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
     id_qr_signer: id.signer, id_phone_match: id.phoneMatch, id_name_match: id.nameMatch,
+    id_address_match: addr.match, id_address_score: addr.score, id_pincode_match: addr.pinMatch,
     rent_inr: q.rent, addons_inr: q.addons, deposit_inr: q.deposit, total_inr: q.total,
   });
   return { id: row.id, token: row.access_token, ref: row.ref, booking: publicView(row) };
@@ -151,7 +158,16 @@ export async function checkAadhaarQr(digits: string, phone: string, typedName: s
     name: qr.name, dob: qr.dob, gender: qr.gender || null,
     address: formatQrAddress(qr.address) || null, pincode: qr.pincode || null,
     signer, phoneMatch: await phoneMatches(qr, phone), nameMatch: namesMatch(typedName, qr.name),
+    rawAddress: qr.address,
   };
+}
+
+/** Lets the page know, before submitting, whether the address proof is compulsory. */
+async function checkAddressAction(b: any, deps: Deps) {
+  const qr = await parseSecureQr(String(b.qr ?? "")).catch(() => null);
+  if (!qr || !(await verifyUidaiSignature(qr, deps.uidaiKeys ?? UIDAI_KEYS))) return { known: false, proof_required: true };
+  const r = addressCheck(String(b.address ?? ""), String(b.pincode ?? ""), qr.address);
+  return { known: true, proof_required: !r.match, pincode_match: r.pinMatch, score: r.score };
 }
 
 async function createOrderAction(b: any, deps: Deps) {

@@ -254,8 +254,9 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             <div id="selfieState" aria-live="polite"></div>
           </div>
           <div class="idbox">
-            <b>Address proof <span class="opt-tag">(only if your current address is different from your Aadhaar)</span></b>
+            <b>Address proof <span class="opt-tag" id="proofTag">(needed only if your current address is different from your Aadhaar)</span></b>
             <p class="hint" style="margin-top:4px">Utility bill or rent agreement.</p>
+            <div class="qrstate" id="proofNeed" aria-live="polite"></div>
             <div class="row">
               <label>Take a photo<input type="file" id="proofCam" accept="image/*" capture="environment"></label>
               <label>Upload a photo<input type="file" id="proofFile" accept="image/*"></label>
@@ -313,7 +314,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aFront: null, aBack: null, qrFrom: null };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aFront: null, aBack: null, qrFrom: null, proofRequired: null, addrKey: "" };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -392,7 +393,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   function refresh() {
     const b = state.booking;
     const q = b ? { rent: b.rent, add: b.addons, del: b.delivery, dep: b.deposit, total: b.total } : quote();
-    if (!b) { renderHandover(); $("gamesNoteWrap").hidden = state.g === 0; }
+    if (!b) { renderHandover(); $("gamesNoteWrap").hidden = state.g === 0; scheduleAddressCheck(); }
     document.querySelectorAll(".stepper button").forEach((btn) => {
       const k = btn.dataset.k, max = k === "c" ? state.addons.controller.max : state.addons.game.max;
       btn.disabled = !!b || (btn.dataset.d === "-1" ? state[k] <= 0 : state[k] >= max);
@@ -433,6 +434,42 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   }
   const digits = (v) => v.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
   function phoneDigits() { return digits($("phone").value); }
+
+  // ---------- address check: same pincode + 70% of typed address words on the Aadhaar ----------
+  let addrTimer = null, addrSeq = 0;
+  function scheduleAddressCheck() {
+    const address = $("address").value.trim(), pincode = $("pincode").value.trim();
+    const key = state.qr && address.length >= 10 && /^[1-9]\d{5}$/.test(pincode) ? `${state.qr.length}|${state.qr.slice(-12)}|${address}|${pincode}` : "";
+    if (key === state.addrKey) return;
+    state.addrKey = key; state.proofRequired = null;
+    showProofNeed();
+    clearTimeout(addrTimer);
+    if (!key) return;
+    addrTimer = setTimeout(async () => {
+      const seq = ++addrSeq;
+      try {
+        const r = await call("check_address", { qr: state.qr, address, pincode });
+        if (seq !== addrSeq) return;
+        state.proofRequired = !!r.proof_required;
+      } catch { if (seq === addrSeq) state.proofRequired = true; }
+      showProofNeed(); refresh();
+    }, 600);
+  }
+  function showProofNeed() {
+    const el = $("proofNeed"), tag = $("proofTag");
+    if (state.proofRequired === true) {
+      tag.textContent = "(required)";
+      el.className = "qrstate bad";
+      el.textContent = state.proof ? "✓ Added. Your address doesn't match your Aadhaar, so we need this." : "Required: the address you typed doesn't match your Aadhaar (pincode and address must match). Add a utility bill or rent agreement for your current address.";
+    } else if (state.proofRequired === false) {
+      tag.textContent = "(not needed)";
+      el.className = "qrstate ok";
+      el.textContent = "✓ Your address matches your Aadhaar, so no address proof needed.";
+    } else {
+      tag.textContent = "(needed only if your current address is different from your Aadhaar)";
+      el.className = "qrstate"; el.textContent = state.addrKey ? "Checking your address against your Aadhaar…" : "";
+    }
+  }
   function missingField(s) {
     if (!state.plan) return "a plan";
     if (!s) return "start date and time";
@@ -450,6 +487,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!state.aBack) return "Aadhaar back photo";
     if (!state.qr) return "a clear Aadhaar QR (retake the back photo)";
     if (!state.selfie) return "a photo of you";
+    if (state.proofRequired === null && state.addrKey) return "address check (a moment)";
+    if (state.proofRequired && !state.proof) return "address proof (your address doesn't match your Aadhaar)";
     if (!$("consent").checked) return "the declaration tick";
     return "";
   }
@@ -664,7 +703,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         state[key] = await shrink(f);
         $(box).innerHTML = `<div class="thumb"><img src="${state[key]}" alt="">✓ ${label} added</div>`;
       } catch (err) { state[key] = null; $(box).innerHTML = `<div class="qrstate bad">${esc(err.message)}</div>`; }
-      refresh();
+      showProofNeed(); refresh();
     }));
   }
   photoInput(["selfieCam", "selfieFile"], "selfie", "selfieState", "Photo");
