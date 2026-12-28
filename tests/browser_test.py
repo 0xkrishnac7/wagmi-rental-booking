@@ -22,6 +22,7 @@ def fill_form(pg, start, selfie=True):
         pg.set_input_files("#selfieFile", "/tmp/qr_photo.jpg")
         pg.wait_for_selector("#selfieState img", timeout=15000)
     pg.check("#consent")
+    pg.check("#terms")
 
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=CHROME)

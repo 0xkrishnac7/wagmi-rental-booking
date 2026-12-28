@@ -42,7 +42,7 @@ Do everything in **test mode** first. No real money moves until step 7.
    Pick a strong database password and save it in your password manager.
    *Do not use the BYOB project.*
 2. Open **SQL Editor** → **New query**. Paste everything from
-   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql`, `004_form_fields.sql`, `005_aadhaar_photos.sql`, `006_address_check.sql` and `007_games.sql`.
+   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql`, `004_form_fields.sql`, `005_aadhaar_photos.sql`, `006_address_check.sql`, `007_games.sql` and `008_terms.sql`.
 3. Note your **project ref**: the 20 letters in the address, e.g. `https://supabase.com/dashboard/project/abcdefghijklmnopqrst`.
 
 ### 2. Razorpay test keys
@@ -100,6 +100,7 @@ Check the booking in Supabase → **Table Editor → rental_bookings_staff**.
 | Pause online bookings | Table Editor → `rental_settings` → `bookings_open` = `false` |
 | You get more rental PS5s | `rental_settings` → `rental_units` = how many |
 | Change prices or the games list | Edit `supabase/functions/_shared/pricing.ts` (`PLANS`, `PAID_GAMES`, `FREE_GAMES`) and push (or ask Claude) |
+| Change the Terms & Conditions | Edit `web/terms.html`, bump `TERMS_VERSION` in `supabase/functions/_shared/app.ts`, and push (or ask Claude). Each booking records the version the customer agreed to (`terms_version`, `terms_accepted_ist` in `rental_bookings_staff`). |
 
 Razorpay only lets you refund a payment within 6 months, so refund deposits for long rentals in time.
 

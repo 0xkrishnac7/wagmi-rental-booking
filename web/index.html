@@ -269,16 +269,21 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             <div id="proofState" aria-live="polite"></div>
           </div>
           <label class="check"><input type="checkbox" id="consent">
-            <span>I confirm these details are true. I agree to return the PS5 and accessories in the same condition, pay for any damage or loss, and pay the refundable security deposit. I'm 18 or older, I agree to WAGMI Gaming checking my Aadhaar and keeping a copy for this rental, and I accept the rental terms below.</span></label>
+            <span>I confirm these details are true and I'm 18 or older, and I agree to WAGMI Gaming checking my Aadhaar and keeping a copy for this rental.</span></label>
+          <label class="check"><input type="checkbox" id="terms">
+            <span>I have read and agree to the <a href="terms.html" target="_blank" rel="noopener">Terms &amp; Conditions</a>. I'll pay for any damage to or loss of the rented items, and I'll WhatsApp photos and a video of everything within 1 hour of getting the PS5 to report any problem.</span></label>
           <details class="terms">
-            <summary>Rental terms and how we use your ID</summary>
+            <summary>Key terms in short</summary>
             <ul id="termsList">
               <li>The security deposit (₹2,000, or ₹5,000 for the monthly plan) is refunded to the card, UPI or bank account you paid from, after you return the PS5, controllers, game and cables in the same condition.</li>
-              <li>Damage or missing items are deducted from the deposit.</li>
+              <li><b>Within 1 hour</b> of getting the PS5, WhatsApp photos of every side, the controllers, cables and games, plus a video of it switching on and a game running, to +91 92723 99298. Anything not reported in that hour counts as happening during your rental.</li>
+              <li>You pay for any damage, loss or theft: the repair cost, or a new replacement if it can't be repaired. This comes from the deposit first; anything above it is payable within 7 days.</li>
+              <li>Late returns are charged at our rental rates.</li>
               <li>Bring the same Aadhaar to pick-up. We check it matches you.</li>
               <li>If you cancel, the deposit is refunded in full. Rent is not refunded once paid.</li>
               <li>We check the QR on your Aadhaar against UIDAI's digital signature. Your Aadhaar photos, your photo and address proof are stored privately, seen only by WAGMI Gaming staff, and used only for this rental.</li>
             </ul>
+            <p style="margin:6px 0 0"><a href="terms.html" target="_blank" rel="noopener">Read the full Terms &amp; Conditions</a></p>
           </details>
         </div>
         <div id="kycState"></div>
@@ -309,7 +314,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
 
   <footer>
     WAGMI Gaming · 1st Floor, Evolve Squash Court, Bhintade Nagar, Bellagio, Undri, Pune 411060 ·
-    <a href="tel:+919272399298">+91 92723 99298</a> · <a href="mailto:wagmigaminglounge@gmail.com">wagmigaminglounge@gmail.com</a><br>
+    <a href="tel:+919272399298">+91 92723 99298</a> · <a href="mailto:wagmigaminglounge@gmail.com">wagmigaminglounge@gmail.com</a> · <a href="terms.html">Terms &amp; Conditions</a><br>
     Payments by Razorpay. ID check: Aadhaar QR verified against UIDAI's digital signature.
   </footer>
 </div>
@@ -559,6 +564,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (state.proofRequired === null && state.addrKey) return "address check (a moment)";
     if (state.proofRequired && !state.proof) return "address proof (your address doesn't match your Aadhaar)";
     if (!$("consent").checked) return "the declaration tick";
+    if (!$("terms").checked) return "the Terms & Conditions tick";
     return "";
   }
 
@@ -606,6 +612,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       <p>Paid ${inr(b.total)}, including the ${inr(b.deposit)} refundable deposit. ${b.handover === "deliver" || b.handover === "both"
         ? "We'll deliver to the address you gave and call before we arrive. Keep your Aadhaar handy."
         : "Bring your Aadhaar to pick-up at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri."}</p>
+      <p class="notice" style="text-align:left;border-left:4px solid var(--warn)"><b>Within 1 hour of getting the PS5:</b> send photos of the console from every side, the controllers, cables and games, plus a short video of it switching on and a game running, to WhatsApp <a href="https://wa.me/919272399298?text=${encodeURIComponent("Condition photos and video for PS5 rental " + b.ref)}">+91 92723 99298</a>. Report any damage or fault in that message. Anything not reported within 1 hour counts as happening during your rental (<a href="terms.html#check" target="_blank" rel="noopener">terms</a>).</p>
       <p>Questions? WhatsApp <a href="https://wa.me/919272399298?text=${encodeURIComponent("Hi, my PS5 rental booking is " + b.ref)}">+91 92723 99298</a> with your booking code.</p>
     </section>`;
     try { localStorage.removeItem("wagmiBooking"); } catch {}
@@ -633,7 +640,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         const r = await call("start", {
           plan_id: state.plan.id, extra_controllers: state.c, games: gamePick(),
           start_at: startDate().toISOString(), name: $("name").value, phone: $("phone").value,
-          email: $("email").value, consent: $("consent").checked, qr: state.qr,
+          email: $("email").value, consent: $("consent").checked, terms: $("terms").checked, qr: state.qr,
           handover: state.ho,
           alt_name: $("altName").value, alt_phone: $("altPhone").value,
           address: $("address").value, pincode: $("pincode").value,
@@ -818,7 +825,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   $("pdfPassIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); unlockPdf(); } });
 
   // ---------- start ----------
-  ["name", "phone", "email", "consent", "startDate", "startTime", "altName", "altPhone", "address", "pincode"]
+  ["name", "phone", "email", "consent", "terms", "startDate", "startTime", "altName", "altPhone", "address", "pincode"]
     .forEach((id) => $(id).addEventListener("input", refresh));
   $("handover").addEventListener("change", (e) => { if (e.target.name === "ho") { state.ho = e.target.value; refresh(); } });
 
@@ -847,6 +854,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   photoInput(["selfieCam", "selfieFile"], "selfie", "selfieState", "Photo");
   photoInput(["proofCam", "proofFile"], "proof", "proofState", "Address proof");
   $("consent").addEventListener("change", refresh);
+  $("terms").addEventListener("change", refresh);
 
   (async () => {
     setMinStart();

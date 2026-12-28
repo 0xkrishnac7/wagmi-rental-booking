@@ -62,7 +62,7 @@ const tomorrow = () => new Date(Date.now() + 24 * 3600_000).toISOString();
 const adult = { version: "V2" as const, name: "Rohan Patil", dob: "02-02-1995", mobile: "9822012345" };
 const startBody = async (over: Record<string, unknown> = {}, id = adult) => ({
   action: "start", plan_id: "3d", extra_controllers: 1, games: { free: "gta6" }, start_at: tomorrow(),
-  name: "Rohan Patil", phone: "+91 98220 12345", email: "rohan@example.com", consent: true,
+  name: "Rohan Patil", phone: "+91 98220 12345", email: "rohan@example.com", consent: true, terms: true,
   alt_name: "Suresh Patil", alt_phone: "9890011122", address: "B-402, Bellagio, Bhintade Nagar, Undri, Pune", pincode: "411060",
   handover: "self", selfie: fakeJpeg(), aadhaar_docs: [fakeJpeg(), fakeJpeg()], qr: await makeQr(id, privateKey), ...over,
 });
@@ -139,6 +139,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
+  assertEquals(row.terms_version, "v1-2026-12-28"); assert(row.terms_accepted_at);
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
@@ -261,6 +262,9 @@ Deno.test("form checks", async () => {
   assertEquals((await post(d, await startBody({ games: {} }))).status, 400);
   assertEquals((await post(d, await startBody({ games: { free: "gta6", extra: "fc27", f2p: ["fortnite"] } }))).status, 400);
   assertEquals((await post(d, await startBody({ consent: false }))).status, 400);
+  const noTerms = await post(d, await startBody({ terms: false }));
+  assertEquals(noTerms.status, 400);
+  assertEquals(noTerms.body.error, "Please agree to the Terms & Conditions to continue.");
   assertEquals((await post(d, await startBody({ phone: "12345" }))).status, 400);
   assertEquals((await post(d, await startBody({ plan_id: "free" }))).status, 400);
   assertEquals((await post(d, await startBody({ extra_controllers: 3 }))).status, 400);

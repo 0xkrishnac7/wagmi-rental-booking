@@ -12,6 +12,9 @@ import { addressCheck, formatQrAddress, parseSecureQr, phoneMatches, QrError, ve
 import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
+/** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
+export const TERMS_VERSION = "v1-2026-12-28";
+
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
 
 const MAX_BOOKINGS_PER_PHONE_PER_DAY = 4;
@@ -74,6 +77,7 @@ async function startAction(b: any, deps: Deps) {
   const email = String(b.email ?? "").trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new UserError("That email doesn't look right.");
   if (b.consent !== true) throw new UserError("Please tick the declaration to continue.");
+  if (b.terms !== true) throw new UserError("Please agree to the Terms & Conditions to continue.");
   const altName = cleanText(b.alt_name, 60);
   if (altName.length < 2) throw new UserError("Add an alternate contact's name.");
   const altPhone = normalisePhone(b.alt_phone, "alternate contact's");
@@ -129,7 +133,7 @@ async function startAction(b: any, deps: Deps) {
     handover: q.handover, delivery_fee_inr: q.delivery, extra_games_note: gamesNote || null,
     selfie_path: `${ref}/photo.jpg`, address_proof_path: addressProof ? `${ref}/address-proof.jpg` : null,
     aadhaar_front_path: `${ref}/aadhaar-1.jpg`, aadhaar_back_path: aadhaarDocs[1] ? `${ref}/aadhaar-2.jpg` : null,
-    declared_at: now.toISOString(),
+    declared_at: now.toISOString(), terms_version: TERMS_VERSION, terms_accepted_at: now.toISOString(),
     kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
     id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
     id_qr_signer: id.signer, id_phone_match: id.phoneMatch, id_name_match: id.nameMatch,
