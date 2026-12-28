@@ -58,7 +58,11 @@ const deps = (db: Db) => ({ db, env, razorpay: new Razorpay(env, fakeFetch), uid
 const post = (d: ReturnType<typeof deps>, body: unknown) =>
   handle(new Request("https://x/rental", { method: "POST", body: JSON.stringify(body) }), d).then(async (r) => ({ status: r.status, body: await r.json() }));
 
-const tomorrow = () => new Date(Date.now() + 24 * 3600_000).toISOString();
+// Tomorrow (India date) at the given India time; default 11:00 IST, inside the 10 AM–1 PM delivery window.
+const tomorrow = (hhmm = "11:00") => {
+  const ist = new Date(Date.now() + 330 * 60_000 + 24 * 3600_000).toISOString().slice(0, 10);
+  return new Date(`${ist}T${hhmm}:00+05:30`).toISOString();
+};
 const adult = { version: "V2" as const, name: "Rohan Patil", dob: "02-02-1995", mobile: "9822012345" };
 const startBody = async (over: Record<string, unknown> = {}, id = adult) => ({
   action: "start", plan_id: "3d", extra_controllers: 1, games: { free: "gta6" }, start_at: tomorrow(),
@@ -150,7 +154,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
-  assertEquals(row.terms_version, "v3-2026-12-28"); assert(row.terms_accepted_at);
+  assertEquals(row.terms_version, "v4-2026-12-28"); assert(row.terms_accepted_at);
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
@@ -201,6 +205,18 @@ Deno.test("ID checks: forged, not-a-QR, under 18, phone/name mismatch flagged", 
   assertEquals(db.rows[0].id_phone_match, false);
   assertEquals(db.rows[0].id_name_match, false);
   assertEquals(other.body.booking.name, "Rohan Patil", "booking uses the name on the Aadhaar");
+});
+
+Deno.test("delivery and collection only 10 AM to 1 PM; other times self pick-up", async () => {
+  const d = deps(memDb());
+  const late = await post(d, await startBody({ plan_id: "24h", handover: "deliver", start_at: tomorrow("15:00"), address_proof: fakeJpeg() }));
+  assertEquals(late.status, 400); assert(String(late.body.error).includes("10 AM to 1 PM"));
+  const early = await post(d, await startBody({ plan_id: "3d", handover: "collect", start_at: tomorrow("09:30"), address_proof: fakeJpeg() }));
+  assertEquals(early.status, 400);
+  const edge = await post(d, await startBody({ plan_id: "24h", handover: "both", start_at: tomorrow("13:00"), address_proof: fakeJpeg() }));
+  assertEquals(edge.status, 200, JSON.stringify(edge.body));
+  const self = await post(d, await startBody({ phone: "9876543210", plan_id: "24h", handover: "self", start_at: tomorrow("19:00"), address_proof: fakeJpeg() }));
+  assertEquals(self.status, 200, JSON.stringify(self.body));
 });
 
 Deno.test("delivery fee is charged on short plans and saved", async () => {

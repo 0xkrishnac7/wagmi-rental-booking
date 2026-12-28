@@ -4,7 +4,7 @@
 //   status         → booking summary (to resume a booking)
 //   create_order   → Razorpay order for rent + add-ons + deposit (amount worked out here)
 //   verify_payment → checks Razorpay's signature and payment, marks the booking paid
-import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, PORTER_NOTE, SELF_PICKUP_ONLY_MAX_HOURS, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
+import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, HANDOVER_WINDOW, inHandoverWindow, PORTER_NOTE, SELF_PICKUP_ONLY_MAX_HOURS, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
 import type { GamePick } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
 import { ageFrom, Env, Razorpay } from "./providers.ts";
@@ -13,7 +13,7 @@ import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
 /** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
-export const TERMS_VERSION = "v3-2026-12-28";
+export const TERMS_VERSION = "v4-2026-12-28";
 
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
 
@@ -60,7 +60,7 @@ async function plansAction({ db }: Deps) {
   return {
     open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS,
     games: { paid: PAID_GAMES, free: FREE_GAMES },
-    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, porter_note: PORTER_NOTE,
+    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, handover_window: HANDOVER_WINDOW, porter_note: PORTER_NOTE,
   };
 }
 
@@ -101,6 +101,11 @@ async function startAction(b: any, deps: Deps) {
   if (start.getTime() < now.getTime() + 60 * 60_000) throw new UserError("Start time must be at least 1 hour from now.");
   if (start.getTime() > now.getTime() + 60 * 24 * 3600_000) throw new UserError("You can book up to 60 days ahead.");
   const end = new Date(start.getTime() + q.plan.hours * 3600_000);
+  const W = HANDOVER_WINDOW.label;
+  if ((q.handover === "deliver" || q.handover === "both") && !inHandoverWindow(start))
+    throw new UserError(`We deliver every day between ${W}. Pick a start time in that window, or choose self pick-up (you can book a Porter).`);
+  if ((q.handover === "collect" || q.handover === "both") && !inHandoverWindow(end))
+    throw new UserError(`We collect every day between ${W}. Your return time is outside that, so please choose self drop (you can book a Porter).`);
 
   const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
   if (await db.countByPhoneSince(phone, since) >= MAX_BOOKINGS_PER_PHONE_PER_DAY) {

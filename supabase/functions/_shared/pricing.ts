@@ -121,6 +121,12 @@ export const HANDOVER: { id: HandoverId; label: string; fee: number }[] = [
 ];
 export const FREE_DELIVERY_FROM_HOURS = 168; // 1 week
 export const SELF_PICKUP_ONLY_MAX_HOURS = 12;  // 12 Hours plan: self pick-up only, no delivery/collection
+/** We deliver and collect every day in this window (India time). Outside it: self pick-up / self drop only. */
+export const HANDOVER_WINDOW = { from: 10 * 60, to: 13 * 60, label: "10 AM to 1 PM" }; // minutes after midnight IST
+export function inHandoverWindow(d: Date): boolean {
+  const m = (d.getUTCHours() * 60 + d.getUTCMinutes() + 330) % 1440; // IST = UTC+5:30
+  return m >= HANDOVER_WINDOW.from && m <= HANDOVER_WINDOW.to;
+}
 export const PORTER_NOTE = "Can't come yourself? Book a Porter to pick up and drop the PS5 for you. You book and pay Porter directly.";
 
 export function handoverFee(planHours: number, id: HandoverId): number {

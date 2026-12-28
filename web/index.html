@@ -160,6 +160,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
 .spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes s{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}.btn{transition:none}}
+.warnline{color:var(--warn);font-weight:600}
 .porter{display:inline-block;margin-top:4px;color:var(--ink)}
 </style>
 </head>
@@ -326,7 +327,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", win: { from: 600, to: 780, label: "10 AM to 1 PM" }, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -388,6 +389,9 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   }
   const deliveryFree = () => state.plan && state.plan.hours >= state.freeFrom;
   function hoFee(id) { return deliveryFree() ? 0 : (state.handover.find((h) => h.id === id)?.fee ?? 0); }
+  // We deliver/collect every day 10 AM to 1 PM (India time); other times are self pick-up / self drop.
+  const needsWindow = (ho, leg) => ho === "both" || ho === leg;
+  const inWin = (d) => { const w = state.win, m = d.getHours() * 60 + d.getMinutes(); return m >= w.from && m <= w.to; };
   const selfOnly = () => !!state.plan && state.plan.hours <= state.selfOnlyMax;
   function renderHandover() {
     if (selfOnly()) state.ho = "self";
@@ -398,12 +402,17 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         <label for="ho-${h.id}"><span>${esc(h.label)}</span><b>${price}</b></label></div>`;
     }).join("");
     const porter = `<span class="porter">🛵 ${esc(state.porterNote)}</span>`;
-    const fees = deliveryFree()
+    const st = startDate();
+    const winNote = `We deliver and collect every day, ${esc(state.win.label)}. For other times, pick up and drop yourself.`;
+    const winBad = st && state.ho !== "self" && ((needsWindow(state.ho, "deliver") && !inWin(st)) || (needsWindow(state.ho, "collect") && state.plan && !inWin(new Date(st.getTime() + state.plan.hours * 3600000))));
+    $("startTime").min = needsWindow(state.ho, "deliver") ? "10:00" : ""; $("startTime").max = needsWindow(state.ho, "deliver") ? "13:00" : "";
+    const warn = winBad ? `<span class="warnline">⚠ Your time is outside ${esc(state.win.label)}. Pick a time in that window, or choose self pick-up.</span><br>` : "";
+    const fees = winNote + "<br>" + (deliveryFree()
       ? '<span class="free">Free delivery and collection on 1 Week and 1 Month plans.</span>'
-      : "Delivery ₹200 one way, ₹300 both ways. Free on 1 Week and 1 Month plans. Not available on 12 Hours.";
+      : "Delivery ₹200 one way, ₹300 both ways. Free on 1 Week and 1 Month plans. Not available on 12 Hours.");
     $("hoHint").innerHTML = selfOnly()
       ? `${esc(state.plan.label)} is self pick-up only, from WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri.<br>${porter}`
-      : state.ho === "both" ? fees : `${porter}<br>${fees}`;
+      : warn + (state.ho === "both" ? fees : `${porter}<br>${fees}`);
     $("timeLabel").textContent = state.ho === "deliver" || state.ho === "both" ? "Delivery time" : "Pick-up time";
   }
 
@@ -565,6 +574,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!state.plan) return "a plan";
     if (!s) return "start date and time";
     if (s.getTime() < Date.now() + 60 * 60000) return "a start time at least 1 hour from now";
+    if (needsWindow(state.ho, "deliver") && !inWin(s)) return "a delivery time between 10 AM and 1 PM, or choose self pick-up";
+    if (needsWindow(state.ho, "collect") && !inWin(new Date(s.getTime() + state.plan.hours * 3600000))) return "self drop (we collect only between 10 AM and 1 PM)";
     if (!state.gp.free) return "your free game";
     if ($("name").value.trim().length < 2) return "your name";
     if (!/^[6-9]\d{9}$/.test(phoneDigits())) return "your mobile number";
@@ -890,6 +901,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       state.plans = p.plans; state.addons = p.addons;
       state.handover = p.handover || []; state.freeFrom = p.free_delivery_from_hours || 168;
       state.selfOnlyMax = p.self_pickup_only_max_hours ?? 12; state.porterNote = p.porter_note || "";
+      if (p.handover_window) state.win = p.handover_window;
       state.catalog = p.games || { paid: [], free: [] };
       $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000, refunded when you return it.`;
       renderPlans();

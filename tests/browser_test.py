@@ -63,6 +63,13 @@ with sync_playwright() as p:
         assert pg.is_disabled("#go"), "button must stay off until the QR is added"
         assert "your Aadhaar" in pg.text_content("#goHint"), pg.text_content("#goHint")
         assert pg.text_content("#tDel") == "Free", pg.text_content("#tDel")  # 1 week: delivery free
+        # Delivery/collection only 10 AM to 1 PM
+        pg.fill("#startTime", "15:00")
+        assert "outside 10 AM to 1 PM" in pg.text_content("#hoHint"), pg.text_content("#hoHint")
+        assert "10 AM and 1 PM" in pg.text_content("#goHint"), pg.text_content("#goHint")
+        pg.click("#ho-self")
+        assert "outside" not in pg.text_content("#hoHint") and "Porter" in pg.text_content("#hoHint")
+        pg.click("#ho-both"); pg.fill("#startTime", start.split("T")[1])
         # Weekly: second paid game at weekly price + 2 free-to-play
         pg.select_option("#gExtra", "tekken8"); pg.select_option("#gF1", "valorant"); pg.select_option("#gF2", "fortnite")
         assert pg.text_content("#tTotal") == "₹6,900", pg.text_content("#tTotal")   # 3900 + 700 + 300 + 2000
