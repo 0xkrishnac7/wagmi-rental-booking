@@ -10,22 +10,24 @@ export interface Plan {
   hours: number;
   rent: number;     // ₹
   deposit: number;  // ₹, refundable
+  controller: number; // ₹ per extra controller for this plan
   note: string;
 }
 
 export const PLANS: Plan[] = [
-  { id: "12h", label: "12 Hours", hours: 12,  rent: 800,   deposit: 2000, note: "Same-day play" },
-  { id: "24h", label: "24 Hours", hours: 24,  rent: 1200,  deposit: 2000, note: "₹1,200 / day" },
-  { id: "3d",  label: "3 Days",   hours: 72,  rent: 2900,  deposit: 2000, note: "≈ ₹967 / day" },
-  { id: "1w",  label: "1 Week",   hours: 168, rent: 3900,  deposit: 2000, note: "≈ ₹557 / day" },
-  { id: "1m",  label: "1 Month",  hours: 720, rent: 12000, deposit: 5000, note: "Just ₹400 / day" },
+  { id: "12h", label: "12 Hours", hours: 12,  rent: 800,   deposit: 2000, controller: 250,  note: "Same-day play" },
+  { id: "24h", label: "24 Hours", hours: 24,  rent: 1200,  deposit: 2000, controller: 250,  note: "₹1,200 / day" },
+  { id: "3d",  label: "3 Days",   hours: 72,  rent: 2900,  deposit: 2000, controller: 450,  note: "≈ ₹967 / day" },
+  { id: "1w",  label: "1 Week",   hours: 168, rent: 3900,  deposit: 2000, controller: 700,  note: "≈ ₹557 / day" },
+  { id: "1m",  label: "1 Month",  hours: 720, rent: 12000, deposit: 2000, controller: 1000, note: "Just ₹400 / day" },
 ];
 
 export const INCLUDED = "PS5 + 2 controllers + 1 game of your choice";
 
-// Add-ons: charged once per booking.
+// Add-ons: charged once per booking. Extra controller price depends on the plan (Plan.controller):
+// up to 1 day ₹250, 3 days ₹450, 1 week ₹700, 1 month ₹1,000.
 export const ADDONS = {
-  controller: { label: "Extra controller", price: 250, max: 2 }, // PS5 takes 4 in total
+  controller: { label: "Extra controller", max: 2 }, // PS5 takes 4 in total
 };
 
 // ---------------- Games (from "Paid Games Rental.xlsx", Dec 2026) ----------------
@@ -148,7 +150,7 @@ export function quote(planId: string, extraControllers: number, handover: string
   const h = handover as HandoverId;
   const gp = priceGames(plan.hours, games);
   const g = gp.lines.filter((l) => l.kind === "paid").length;
-  const addons = c * ADDONS.controller.price + gp.total;
+  const addons = c * plan.controller + gp.total;
   const delivery = handoverFee(plan.hours, h);
   const total = plan.rent + addons + delivery + plan.deposit;
   return {

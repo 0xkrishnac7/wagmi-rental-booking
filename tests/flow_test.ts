@@ -71,14 +71,18 @@ Deno.test("prices match the poster", () => {
   const G = { free: "gta6" };
   assertEquals(quote("12h", 0, "self", G).total, 800 + 2000);
   assertEquals(quote("24h", 0, "self", G).total, 1200 + 2000);
-  assertEquals(quote("3d", 1, "self", G).total, 2900 + 250 + 2000);
-  assertEquals(quote("1m", 0, "self", G).total, 12000 + 5000);
+  assertEquals(quote("3d", 1, "self", G).total, 2900 + 450 + 2000);
+  assertEquals(quote("1m", 0, "self", G).total, 12000 + 2000);
   // Delivery: ₹200 one side, ₹300 both, free for a week or more
   assertEquals(quote("12h", 0, "deliver", G).total, 800 + 200 + 2000);
   assertEquals(quote("24h", 0, "collect", G).delivery, 200);
-  assertEquals(quote("3d", 1, "both", G).total, 2900 + 250 + 300 + 2000);
+  assertEquals(quote("3d", 1, "both", G).total, 2900 + 450 + 300 + 2000);
   assertEquals(quote("1w", 0, "both", G).delivery, 0);
   assertEquals(quote("1m", 0, "deliver", G).delivery, 0);
+  // Extra controller price by plan: up to 1 day ₹250, 3 days ₹450, 1 week ₹700, 1 month ₹1,000
+  assertEquals(["12h", "24h", "3d", "1w", "1m"].map((p) => quote(p, 2, "self", G).addons), [500, 500, 900, 1400, 2000]);
+  // Deposit is ₹2,000 on every plan
+  assert(["12h", "24h", "3d", "1w", "1m"].every((p) => quote(p, 0, "self", G).deposit === 2000));
 });
 
 Deno.test("games: 1 paid game free; short plans up to 2 games, week/month up to 2 paid + 2 free-to-play", () => {
@@ -92,7 +96,7 @@ Deno.test("games: 1 paid game free; short plans up to 2 games, week/month up to 
   assertThrows(() => quote("12h", 0, "self", { free: "gta6", extra: "fc27", f2p: ["fortnite"] }));
   // Weekly: extra paid game at weekly price + 2 free-to-play
   const w = quote("1w", 1, "self", { free: "gta6", extra: "tekken8", f2p: ["valorant", "fortnite"] });
-  assertEquals(w.addons, 250 + 300); assertEquals(w.games.length, 4);
+  assertEquals(w.addons, 700 + 300); assertEquals(w.games.length, 4);
   // Monthly price tier
   assertEquals(quote("1m", 0, "self", { free: "gta6", extra: "spidey2" }).addons, 1000);
   // Limits and validation
@@ -133,13 +137,13 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   const { id, token } = s.body;
   assertEquals(s.body.booking.id_verified, true);
   assertEquals(s.body.booking.name, "Rohan Patil");
-  assertEquals(s.body.booking.total, 5150);
+  assertEquals(s.body.booking.total, 5350);
   const row = db.rows[0];
   assertEquals(row.id_phone_match, true); assertEquals(row.id_name_match, true); assertEquals(row.id_address_match, true);
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
-  assertEquals(row.terms_version, "v1-2026-12-28"); assert(row.terms_accepted_at);
+  assertEquals(row.terms_version, "v2-2026-12-28"); assert(row.terms_accepted_at);
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
@@ -153,7 +157,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
 
   const o = await post(d, { action: "create_order", id, token });
   assertEquals(o.status, 200, JSON.stringify(o.body));
-  assertEquals(o.body.amount, 515000);
+  assertEquals(o.body.amount, 535000);
 
   const bad = await post(d, { action: "verify_payment", id, token, razorpay_order_id: "order_TEST1", razorpay_payment_id: "pay_TEST1", razorpay_signature: "f".repeat(64) });
   assertEquals(bad.status, 400);
@@ -162,7 +166,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   paidAmount = 450000; // wrong amount
   const mism = await post(d, { action: "verify_payment", id, token, razorpay_order_id: "order_TEST1", razorpay_payment_id: "pay_TEST1", razorpay_signature: sig });
   assertEquals(mism.status, 400);
-  paidAmount = 515000; payStatus = "authorized"; // correct amount, needs capture
+  paidAmount = 535000; payStatus = "authorized"; // correct amount, needs capture
   const v = await post(d, { action: "verify_payment", id, token, razorpay_order_id: "order_TEST1", razorpay_payment_id: "pay_TEST1", razorpay_signature: sig });
   assertEquals(v.status, 200, JSON.stringify(v.body));
   assertEquals(v.body.paid, true);

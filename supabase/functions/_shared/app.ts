@@ -13,7 +13,7 @@ import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
 /** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
-export const TERMS_VERSION = "v1-2026-12-28";
+export const TERMS_VERSION = "v2-2026-12-28";
 
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
 

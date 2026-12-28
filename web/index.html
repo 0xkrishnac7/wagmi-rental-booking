@@ -275,7 +275,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           <details class="terms">
             <summary>Key terms in short</summary>
             <ul id="termsList">
-              <li>The security deposit (₹2,000, or ₹5,000 for the monthly plan) is refunded to the card, UPI or bank account you paid from, after you return the PS5, controllers, game and cables in the same condition.</li>
+              <li>The ₹2,000 security deposit is refunded to the card, UPI or bank account you paid from, after you return the PS5, controllers, game and cables in the same condition.</li>
               <li><b>Within 1 hour</b> of getting the PS5, WhatsApp photos of every side, the controllers, cables and games, plus a video of it switching on and a game running, to +91 92723 99298. Anything not reported in that hour counts as happening during your rental.</li>
               <li>You pay for any damage, loss or theft: the repair cost, or a new replacement if it can't be repaired. This comes from the deposit first; anything above it is payable within 7 days.</li>
               <li>Late returns are charged at our rental rates.</li>
@@ -358,7 +358,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       el.addEventListener("change", () => { state.plan = state.plans.find((p) => p.id === el.value); refresh(); }));
     const a = state.addons;
     $("addons").innerHTML = [["c", a.controller]].map(([k, x]) => `
-      <div class="addon"><div>${x.label}<small>+${inr(x.price)} each</small></div>
+      <div class="addon"><div>${x.label}<small id="cPrice">${ctrlPriceText()}</small></div>
         <div class="stepper">
           <button type="button" data-k="${k}" data-d="-1" aria-label="Fewer ${x.label.toLowerCase()}s">−</button>
           <output id="o-${k}">0</output>
@@ -369,6 +369,12 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       const k = b.dataset.k, max = a.controller.max;
       state[k] = Math.min(max, Math.max(0, state[k] + Number(b.dataset.d))); refresh();
     });
+  }
+
+  function ctrlPriceText() {
+    if (state.plan) return `+${inr(state.plan.controller)} each for ${state.plan.label}`;
+    const ps = state.plans.map((p) => p.controller);
+    return `+${inr(Math.min(...ps))} to ${inr(Math.max(...ps))} each, by plan`;
   }
 
   function startDate() {
@@ -451,7 +457,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
 
   function quote() {
     if (!state.plan) return null;
-    const add = state.c * state.addons.controller.price + gamesFee();
+    const add = state.c * state.plan.controller + gamesFee();
     const del = hoFee(state.ho);
     return { rent: state.plan.rent, add, del, dep: state.plan.deposit, total: state.plan.rent + add + del + state.plan.deposit };
   }
@@ -459,7 +465,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   function refresh() {
     const b = state.booking;
     const q = b ? { rent: b.rent, add: b.addons, del: b.delivery, dep: b.deposit, total: b.total } : quote();
-    if (!b) { renderHandover(); renderGames(); scheduleAddressCheck(); }
+    if (!b) { renderHandover(); renderGames(); scheduleAddressCheck(); if ($("cPrice")) $("cPrice").textContent = ctrlPriceText(); }
     document.querySelectorAll(".stepper button").forEach((btn) => {
       const k = btn.dataset.k, max = state.addons.controller.max;
       btn.disabled = !!b || (btn.dataset.d === "-1" ? state[k] <= 0 : state[k] >= max);
@@ -872,7 +878,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       state.plans = p.plans; state.addons = p.addons;
       state.handover = p.handover || []; state.freeFrom = p.free_delivery_from_hours || 168;
       state.catalog = p.games || { paid: [], free: [] };
-      $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000 (₹5,000 for 1 month), refunded when you return it.`;
+      $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000, refunded when you return it.`;
       renderPlans();
       if (!p.open) { $("paused").hidden = false; $("app").hidden = true; return; }
     } catch (e) { say("Couldn't load prices. " + e.message); return; }

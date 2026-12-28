@@ -65,15 +65,15 @@ with sync_playwright() as p:
         assert pg.text_content("#tDel") == "Free", pg.text_content("#tDel")  # 1 week: delivery free
         # Weekly: second paid game at weekly price + 2 free-to-play
         pg.select_option("#gExtra", "tekken8"); pg.select_option("#gF1", "valorant"); pg.select_option("#gF2", "fortnite")
-        assert pg.text_content("#tTotal") == "₹6,450", pg.text_content("#tTotal")   # 3900 + 250 + 300 + 2000
+        assert pg.text_content("#tTotal") == "₹6,900", pg.text_content("#tTotal")   # 3900 + 700 + 300 + 2000
         assert "Tekken 8" in pg.text_content("#tGames") and "Fortnite" in pg.text_content("#tGames")
         pg.screenshot(path=f"{OUT}/{name}-0-games-week.png", full_page=True)
         pg.click("#p-3d")   # short plan: free-to-play pickers go away, Tekken 8 now at 3-day price
         assert pg.locator("#gF1").count() == 0
-        assert pg.text_content("#tTotal") == "₹5,600", pg.text_content("#tTotal")  # 2900 + 250 + 150 + 300 + 2000
+        assert pg.text_content("#tTotal") == "₹5,800", pg.text_content("#tTotal")  # 2900 + 450 + 150 + 300 + 2000
         pg.select_option("#gExtra", "")
         assert pg.text_content("#tDel") == "₹300", pg.text_content("#tDel")
-        assert pg.text_content("#tTotal") == "₹5,450", pg.text_content("#tTotal")  # 2900+250+300+2000
+        assert pg.text_content("#tTotal") == "₹5,650", pg.text_content("#tTotal")  # 2900+450+300+2000
         pg.screenshot(path=f"{OUT}/{name}-1-delivery.png", full_page=True)
         pg.click("#p-1w")
         if name == "mobile":
@@ -96,8 +96,8 @@ with sync_playwright() as p:
         pg.screenshot(path=f"{OUT}/{name}-3-address-mismatch.png", full_page=True)
         pg.fill("#address", "B-402, Bellagio, Bhintade Nagar, Undri, Pune"); pg.fill("#pincode", "411060")
         pg.wait_for_selector("#proofNeed.ok", timeout=10000)
-        assert pg.text_content("#tTotal") == "₹6,150", pg.text_content("#tTotal")
-        assert pg.text_content("#go") == "Verify ID and pay ₹6,150", pg.text_content("#go")
+        assert pg.text_content("#tTotal") == "₹6,600", pg.text_content("#tTotal")
+        assert pg.text_content("#go") == "Verify ID and pay ₹6,600", pg.text_content("#go")
         pg.screenshot(path=f"{OUT}/{name}-2-qr-read.png", full_page=True)
         pg.click("#go")
         pg.wait_for_selector(".done-card .ref", timeout=20000)
