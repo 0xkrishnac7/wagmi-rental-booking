@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Book a PS5 on rent · WAGMI Gaming, Undri</title>
-<meta name="description" content="Rent a PS5 for home in Undri, Pune. 2 controllers and 1 game free with every plan, ₹2,000 refundable deposit. Book online, pick up from WAGMI Gaming or get it delivered 10 AM to 1 PM.">
+<meta name="description" content="Rent a PS5 for home in Undri, Pune. 2 controllers and 1 game free with every plan, ₹2,000 refundable deposit. Book online, pick up from WAGMI Gaming or get it delivered 11 AM to 2 PM.">
 <link rel="icon" href="favicon.png">
 <script>
   // ---- SETUP: paste your Supabase function address here (see SETUP.md, step 5) ----
@@ -182,7 +182,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     <li><b>Plans</b> from ₹800 for 12 hours to ₹12,000 for a month. Refundable deposit ₹2,000.</li>
     <li><b>Games:</b> 1 on 12 Hours, up to 2 on 24 Hours and 3 Days, up to 4 on 1 Week and 1 Month.</li>
     <li><b>Extra controllers</b> from ₹250, up to 2.</li>
-    <li><b>Pick-up:</b> collect from WAGMI yourself, or we deliver and collect between 10 AM and 1 PM (₹200 one way, ₹300 both; free on 1 Week and 1 Month; 12 Hours is pick-up only). Can't come? Book a Porter.</li>
+    <li><b>Pick-up:</b> collect from WAGMI yourself, or we deliver and collect between 11 AM and 2 PM (₹200 one way, ₹300 both; free on 1 Week and 1 Month; 12 Hours is pick-up only). Can't come? Book a Porter.</li>
   </ul>
 
   <div id="paused" class="notice paused" hidden>Online booking is paused right now. Call or WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> to book.</div>
@@ -338,7 +338,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", win: { from: 600, to: 780, label: "10 AM to 1 PM" }, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", win: { from: 660, to: 840, label: "11 AM to 2 PM" }, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -400,10 +400,10 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   }
   const deliveryFree = () => state.plan && state.plan.hours >= state.freeFrom;
   function hoFee(id) { return deliveryFree() ? 0 : (state.handover.find((h) => h.id === id)?.fee ?? 0); }
-  // We deliver/collect every day 10 AM to 1 PM (India time); other times are self pick-up / self drop.
+  // We deliver/collect every day 11 AM to 2 PM (India time); other times are self pick-up / self drop.
   const needsWindow = (ho, leg) => ho === "both" || ho === leg;
   const inWin = (d) => { const w = state.win, m = d.getHours() * 60 + d.getMinutes(); return m >= w.from && m <= w.to; };
-  // Our delivery/collection: only the 10 AM to 1 PM slots, every 30 minutes, at least 1 hour from now.
+  // Our delivery/collection: only the 11 AM to 2 PM slots, every 30 minutes, at least 1 hour from now.
   let slotKey = "";
   const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
   const slotLabel = (m) => { const h = Math.floor(m / 60), h12 = ((h + 11) % 12) + 1; return `${h12}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
@@ -605,8 +605,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!state.plan) return "a plan";
     if (!s) return "start date and time";
     if (s.getTime() < Date.now() + 60 * 60000) return "a start time at least 1 hour from now";
-    if (needsWindow(state.ho, "deliver") && !inWin(s)) return "a delivery time between 10 AM and 1 PM, or choose self pick-up";
-    if (needsWindow(state.ho, "collect") && !inWin(new Date(s.getTime() + state.plan.hours * 3600000))) return "self drop (we collect only between 10 AM and 1 PM)";
+    if (needsWindow(state.ho, "deliver") && !inWin(s)) return "a delivery time between 11 AM and 2 PM, or choose self pick-up";
+    if (needsWindow(state.ho, "collect") && !inWin(new Date(s.getTime() + state.plan.hours * 3600000))) return "self drop (we collect only between 11 AM and 2 PM)";
     if (!state.gp.free) return "your free game";
     if ($("name").value.trim().length < 2) return "your name";
     if (!/^[6-9]\d{9}$/.test(phoneDigits())) return "your mobile number";

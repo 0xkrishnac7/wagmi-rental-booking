@@ -65,9 +65,9 @@ with sync_playwright() as p:
         assert pg.is_disabled("#go"), "button must stay off until the QR is added"
         assert "your Aadhaar" in pg.text_content("#goHint"), pg.text_content("#goHint")
         assert pg.text_content("#tDel") == "Free", pg.text_content("#tDel")  # 1 week: delivery free
-        # Our delivery/collection: only slots 10:00 AM to 1:00 PM, every 30 minutes
+        # Our delivery/collection: only slots 11:00 AM to 2:00 PM, every 30 minutes
         slots = pg.eval_on_selector_all("#slotSel option", "o => o.map(x => x.value).filter(Boolean)")
-        assert slots == ["10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00"], slots
+        assert slots == ["11:00", "11:30", "12:00", "12:30", "13:00", "13:30", "14:00"], slots
         assert pg.is_hidden("#startTime") and pg.text_content("#timeLabel") == "Delivery slot"
         pg.click("#ho-self")   # self pick-up: any time
         assert pg.is_visible("#startTime") and pg.is_hidden("#slotSel") and "Porter" in pg.text_content("#hoHint")
