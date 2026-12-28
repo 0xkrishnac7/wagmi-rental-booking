@@ -323,3 +323,11 @@ Deno.test("name matching and age parsing", () => {
   assertEquals(ageFrom("28-12-2008", undefined, now), 17);
   assertEquals(ageFrom("1995-02-02", undefined, now), 31);
 });
+
+Deno.test("allowed origins: several site addresses, comma-separated", async () => {
+  const d = { ...deps(memDb()), env: (k: string) => k === "ALLOWED_ORIGIN" ? "https://0xkrishnac7.github.io, https://gamingrentals.wagmitribe.xyz/" : "" } as any;
+  const ask = (o: string) => handle(new Request("https://x/rental", { method: "OPTIONS", headers: { origin: o } }), d);
+  assertEquals((await ask("https://gamingrentals.wagmitribe.xyz")).headers.get("access-control-allow-origin"), "https://gamingrentals.wagmitribe.xyz");
+  assertEquals((await ask("https://0xkrishnac7.github.io")).headers.get("access-control-allow-origin"), "https://0xkrishnac7.github.io");
+  assertEquals((await ask("https://evil.example")).headers.get("access-control-allow-origin"), "https://0xkrishnac7.github.io");
+});

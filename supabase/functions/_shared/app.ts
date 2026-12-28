@@ -22,7 +22,10 @@ const CALL = "Call or WhatsApp +91 92723 99298.";
 const CALL_LC = "call or WhatsApp +91 92723 99298.";
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
-  const origin = deps.env("ALLOWED_ORIGIN") || "*";
+  // ALLOWED_ORIGIN: one site address, or several separated by commas (e.g. old + new domain while moving).
+  const allowed = (deps.env("ALLOWED_ORIGIN") || "*").split(",").map((o) => o.trim().replace(/\/$/, "")).filter(Boolean);
+  const reqOrigin = req.headers.get("origin") ?? "";
+  const origin = allowed.includes("*") ? "*" : allowed.includes(reqOrigin) ? reqOrigin : allowed[0];
   const cors = {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
