@@ -35,8 +35,8 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          supabase functions deploy rental --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt
-          supabase functions deploy razorpay-webhook --project-ref "${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt
+          supabase functions deploy rental --remote="${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt --yes
+          supabase functions deploy razorpay-webhook --remote="${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt --yes
 
   page:
     needs: test
