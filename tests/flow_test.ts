@@ -116,7 +116,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_phone_match, true); assertEquals(row.id_name_match, true);
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
-  assertEquals(row.selfie_path, `${row.ref}/selfie.jpg`); assert(docs.has(`${row.ref}/selfie.jpg`));
+  assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   // No Aadhaar digits, reference id, photo or raw QR stored
   const stored = JSON.stringify(row);

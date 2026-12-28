@@ -26,7 +26,7 @@ Customer's phone ──► Booking page (GitHub Pages, free)
 - All keys live in Supabase secrets. Nothing secret is in this code.
 - Max 4 bookings per phone number per day.
 - Pick-up or delivery: delivery ₹200 one way, ₹300 both ways, free on 1 Week and 1 Month
-  (`HANDOVER` in `pricing.ts`). Selfies and address proofs go to a private storage bucket.
+  (`HANDOVER` in `pricing.ts`). Customer photos and address proofs go to a private storage bucket.
 - A PS5 can't be double-booked (`rental_units` = how many you rent out at once, set to 6).
 
 ---
@@ -92,7 +92,7 @@ Check the booking in Supabase → **Table Editor → rental_bookings_staff**.
 |---|---|
 | See bookings | Supabase → Table Editor → `rental_bookings_staff` (newest first). At pick-up, check the Aadhaar shown matches `name`; look twice if `id_phone_match` or `id_name_match` is false |
 | Mark picked up / returned | Table Editor → `rental_bookings` → set `status` to `active` / `returned` |
-| See the selfie / address proof | Supabase → **Storage → rental-docs** → folder named with the booking code |
+| See the customer photo / address proof | Supabase → **Storage → rental-docs** → folder named with the booking code |
 | Refund the deposit | Razorpay → Payments → search the booking code (e.g. WG-7K3P9) → **Refund** → Partial → deposit amount. Put the amount in `deposit_refunded_inr` |
 | Deduct damage | Refund less than the deposit, note why in `staff_notes` |
 | Pause online bookings | Table Editor → `rental_settings` → `bookings_open` = `false` |

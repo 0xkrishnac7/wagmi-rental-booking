@@ -232,8 +232,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             <div class="qrstate" id="qrState" aria-live="polite"></div>
           </div>
           <div class="idbox">
-            <b>A clear selfie holding your Aadhaar</b>
-            <p class="hint" style="margin-top:4px">Hold the card next to your face. You can cover the first 8 digits of the Aadhaar number with your finger.</p>
+            <b>A clear photo of you</b>
+            <p class="hint" style="margin-top:4px">Face the camera in good light, so we can recognise you at pick-up or delivery.</p>
             <div class="row">
               <label>Take a selfie<input type="file" id="selfieCam" accept="image/*" capture="user"></label>
               <label>Upload a photo<input type="file" id="selfieFile" accept="image/*"></label>
@@ -258,7 +258,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
               <li>Damage or missing items are deducted from the deposit.</li>
               <li>Bring the same Aadhaar to pick-up. We check it matches you.</li>
               <li>If you cancel, the deposit is refunded in full. Rent is not refunded once paid.</li>
-              <li>Your Aadhaar QR is read on your phone. We check UIDAI's digital signature and keep only your name, date of birth and address for this rental, plus your selfie and address proof, stored privately. We never store your Aadhaar number or the QR.</li>
+              <li>Your Aadhaar QR is read on your phone. We check UIDAI's digital signature and keep only your name, date of birth and address for this rental, plus your photo and address proof, stored privately. We never store your Aadhaar number or the QR.</li>
             </ul>
           </details>
         </div>
@@ -434,7 +434,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if ($("address").value.trim().length < 10) return "your current address";
     if (!/^[1-9]\d{5}$/.test($("pincode").value.trim())) return "pincode";
     if (!state.qr) return "your Aadhaar QR";
-    if (!state.selfie) return "a selfie holding your Aadhaar";
+    if (!state.selfie) return "a photo of you";
     if (!$("consent").checked) return "the declaration tick";
     return "";
   }
@@ -632,7 +632,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       refresh();
     }));
   }
-  photoInput(["selfieCam", "selfieFile"], "selfie", "selfieState", "Selfie");
+  photoInput(["selfieCam", "selfieFile"], "selfie", "selfieState", "Photo");
   photoInput(["proofCam", "proofFile"], "proof", "proofState", "Address proof");
   $("consent").addEventListener("change", refresh);
 

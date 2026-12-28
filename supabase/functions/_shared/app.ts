@@ -81,8 +81,8 @@ async function startAction(b: any, deps: Deps) {
   if (!/^[1-9]\d{5}$/.test(pincode)) throw new UserError("Enter a 6-digit pincode.");
   const gamesNote = cleanText(b.extra_games_note, 120);
   if (q.extraGames > 0 && gamesNote.length < 2) throw new UserError("Tell us which extra games you want.");
-  const selfie = jpegFrom(b.selfie, "selfie holding your Aadhaar");
-  if (!selfie) throw new UserError("Add a selfie holding your Aadhaar.");
+  const selfie = jpegFrom(b.selfie, "photo of you");
+  if (!selfie) throw new UserError("Add a clear photo of yourself.");
   const addressProof = jpegFrom(b.address_proof, "address proof");
 
   const start = new Date(String(b.start_at ?? ""));
@@ -103,7 +103,7 @@ async function startAction(b: any, deps: Deps) {
 
   // Private photos, stored under the booking code.
   const ref = bookingRef();
-  await db.uploadDoc(`${ref}/selfie.jpg`, selfie, "image/jpeg");
+  await db.uploadDoc(`${ref}/photo.jpg`, selfie, "image/jpeg");
   if (addressProof) await db.uploadDoc(`${ref}/address-proof.jpg`, addressProof, "image/jpeg");
 
   const row = await db.insert({
@@ -113,7 +113,7 @@ async function startAction(b: any, deps: Deps) {
     customer_name: typedName, phone, email: email || null,
     alt_contact_name: altName, alt_contact_phone: altPhone, address, pincode,
     handover: q.handover, delivery_fee_inr: q.delivery, extra_games_note: gamesNote || null,
-    selfie_path: `${ref}/selfie.jpg`, address_proof_path: addressProof ? `${ref}/address-proof.jpg` : null,
+    selfie_path: `${ref}/photo.jpg`, address_proof_path: addressProof ? `${ref}/address-proof.jpg` : null,
     declared_at: now.toISOString(),
     kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
     id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
