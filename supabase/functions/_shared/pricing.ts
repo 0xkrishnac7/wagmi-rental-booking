@@ -29,6 +29,21 @@ export const ADDONS = {
   game:       { label: "Extra game",       price: 250, max: 3 },
 };
 
+// Pick-up or delivery. Free for plans of a week or more.
+export type HandoverId = "self" | "deliver" | "collect" | "both";
+export const HANDOVER: { id: HandoverId; label: string; fee: number }[] = [
+  { id: "self",    label: "I'll pick up and return at WAGMI",          fee: 0 },
+  { id: "deliver", label: "Deliver to me, I'll return it to WAGMI",    fee: 200 },
+  { id: "collect", label: "I'll pick up, you collect it from me",      fee: 200 },
+  { id: "both",    label: "Deliver and collect from my place",         fee: 300 },
+];
+export const FREE_DELIVERY_FROM_HOURS = 168; // 1 week
+
+export function handoverFee(planHours: number, id: HandoverId): number {
+  if (planHours >= FREE_DELIVERY_FROM_HOURS) return 0;
+  return HANDOVER.find((h) => h.id === id)!.fee;
+}
+
 export function getPlan(id: string): Plan | undefined {
   return PLANS.find((p) => p.id === id);
 }
@@ -37,23 +52,28 @@ export interface Quote {
   plan: Plan;
   extraControllers: number;
   extraGames: number;
+  handover: HandoverId;
   rent: number;
   addons: number;
+  delivery: number;
   deposit: number;
   total: number;
   totalPaise: number;
 }
 
-export function quote(planId: string, extraControllers: number, extraGames: number): Quote {
+export function quote(planId: string, extraControllers: number, extraGames: number, handover: string = "self"): Quote {
   const plan = getPlan(planId);
   if (!plan) throw new UserError("Pick a plan.");
   const c = toCount(extraControllers, ADDONS.controller.max, "extra controllers");
   const g = toCount(extraGames, ADDONS.game.max, "extra games");
+  if (!HANDOVER.some((h) => h.id === handover)) throw new UserError("Choose pick-up or delivery.");
+  const h = handover as HandoverId;
   const addons = c * ADDONS.controller.price + g * ADDONS.game.price;
-  const total = plan.rent + addons + plan.deposit;
+  const delivery = handoverFee(plan.hours, h);
+  const total = plan.rent + addons + delivery + plan.deposit;
   return {
-    plan, extraControllers: c, extraGames: g,
-    rent: plan.rent, addons, deposit: plan.deposit, total, totalPaise: total * 100,
+    plan, extraControllers: c, extraGames: g, handover: h,
+    rent: plan.rent, addons, delivery, deposit: plan.deposit, total, totalPaise: total * 100,
   };
 }
 

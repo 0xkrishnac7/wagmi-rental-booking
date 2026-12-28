@@ -14,6 +14,8 @@ export interface Db {
   countByPhoneSince(phone: string, sinceIso: string): Promise<number>;
   countKycSince(sinceIso: string): Promise<number>;
   settings(): Promise<Record<string, string>>;
+  /** Saves a private file (selfie / address proof) to the rental-docs bucket. */
+  uploadDoc(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
 }
 
 const T = "rental_bookings";
@@ -68,6 +70,10 @@ export function supabaseDb(env: (k: string) => string | undefined): Db {
         .gt("kyc_attempts", 0).gte("created_at", since);
       if (error) throw new Error(error.message);
       return count ?? 0;
+    },
+    async uploadDoc(path, bytes, contentType) {
+      const { error } = await sb.storage.from("rental-docs").upload(path, bytes, { contentType, upsert: true });
+      if (error) throw new Error(`storage: ${error.message}`);
     },
     async settings() {
       const rows = await one(sb.from("rental_settings").select("key,value"));

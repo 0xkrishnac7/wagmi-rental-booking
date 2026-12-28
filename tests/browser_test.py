@@ -7,12 +7,19 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/shots"
 URL = "http://localhost:8787/"
 CHROME = "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"
 
-def fill_form(pg, start):
+def fill_form(pg, start, selfie=True):
     pg.goto(URL); pg.wait_for_selector("#p-3d")
     pg.click("#p-1w")
     pg.click("button[data-k=c][data-d='1']")
-    pg.fill("#start", start)
+    pg.click("#ho-both")
+    d, t = start.split("T")
+    pg.fill("#startDate", d); pg.fill("#startTime", t)
     pg.fill("#name", "Rohan Patil"); pg.fill("#phone", "98220 12345"); pg.fill("#email", "rohan@example.com")
+    pg.fill("#altName", "Suresh Patil"); pg.fill("#altPhone", "98900 11122")
+    pg.fill("#address", "B-402, Bellagio, Bhintade Nagar, Undri, Pune"); pg.fill("#pincode", "411060")
+    if selfie:
+        pg.set_input_files("#selfieFile", "/tmp/qr_photo.jpg")
+        pg.wait_for_selector("#selfieState img", timeout=15000)
     pg.check("#consent")
 
 with sync_playwright() as p:
@@ -48,6 +55,13 @@ with sync_playwright() as p:
         pg.on("pageerror", lambda e: errors.append(str(e)))
         fill_form(pg, start)
         assert pg.is_disabled("#go"), "button must stay off until the QR is added"
+        assert "Aadhaar QR" in pg.text_content("#goHint"), pg.text_content("#goHint")
+        assert pg.text_content("#tDel") == "Free", pg.text_content("#tDel")  # 1 week: delivery free
+        pg.click("#p-3d")
+        assert pg.text_content("#tDel") == "₹300", pg.text_content("#tDel")
+        assert pg.text_content("#tTotal") == "₹5,450", pg.text_content("#tTotal")  # 2900+250+300+2000
+        pg.screenshot(path=f"{OUT}/{name}-1-delivery.png", full_page=True)
+        pg.click("#p-1w")
         pg.set_input_files("#qrFile", "/tmp/qr_photo.jpg")
         pg.wait_for_selector(".qrstate.ok", timeout=30000)
         assert pg.text_content("#tTotal") == "₹6,150", pg.text_content("#tTotal")

@@ -84,8 +84,8 @@ section.step{background:var(--panel);border:1px solid var(--line);border-radius:
 .stepper output{min-width:30px;text-align:center;font-weight:600}
 
 label.f{display:block;font-size:.86rem;color:var(--muted);margin:16px 0 6px}
-input.in{width:100%;background:var(--void);border:1px solid var(--line);color:var(--ink);font:500 1rem var(--body);padding:12px;border-radius:3px;color-scheme:dark}
-input.in:focus{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(218,45,49,.25)}
+.in{width:100%;background:var(--void);border:1px solid var(--line);color:var(--ink);font:500 1rem var(--body);padding:12px;border-radius:3px;color-scheme:dark}
+.in:focus{outline:none;border-color:var(--red);box-shadow:0 0 0 3px rgba(218,45,49,.25)}
 .two{display:grid;grid-template-columns:1fr;gap:0 14px}
 @media (min-width:620px){.two{grid-template-columns:1fr 1fr}}
 .hint{font-size:.82rem;color:var(--muted);margin:6px 0 0}
@@ -103,6 +103,19 @@ details.terms ul{padding-left:18px;margin:8px 0}
 .idbox input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .idbox .where{font-size:.84rem;color:var(--muted);margin:8px 0 0;padding-left:18px}
 .qrstate{margin-top:10px;font-size:.92rem}
+.opts{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}
+@media (min-width:620px){.opts{grid-template-columns:1fr 1fr}}
+.opt{position:relative}
+.opt input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.opt label{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel-2);border-radius:3px;padding:11px 12px;cursor:pointer;font-size:.93rem}
+.opt label b{font-weight:600;white-space:nowrap}
+.opt input:checked + label{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+.opt input:focus-visible + label{outline:2px solid #fff;outline-offset:2px}
+.free{color:var(--ok)}
+textarea.in{min-height:84px;resize:vertical;font:500 1rem var(--body)}
+.thumb{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:.9rem;color:var(--ok)}
+.thumb img{width:56px;height:56px;object-fit:cover;border-radius:3px;border:1px solid var(--line)}
+.opt-tag{font-size:.8rem;color:var(--muted);font-weight:400}
 .qrstate.ok{color:var(--ok)}
 .qrstate.bad{color:var(--red-text)}
 .verified{display:flex;gap:12px;align-items:center;background:rgba(60,207,122,.08);border:1px solid rgba(60,207,122,.35);border-radius:3px;padding:12px 14px}
@@ -163,17 +176,25 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         <div class="plans" id="plans" role="radiogroup" aria-label="Rental plan"></div>
         <p class="incl" id="incl"></p>
         <div class="row" id="addons"></div>
+        <div id="gamesNoteWrap" hidden>
+          <label class="f" for="gamesNote">Which extra games?</label>
+          <input class="in" id="gamesNote" maxlength="120" placeholder="e.g. Tekken 8, GT7">
+        </div>
+        <label class="f" id="hoLabel">Pick-up or delivery</label>
+        <div class="opts" id="handover" role="radiogroup" aria-labelledby="hoLabel"></div>
+        <p class="hint" id="hoHint"></p>
         <div class="two">
           <div>
-            <label class="f" for="start">Pick-up date and time</label>
-            <input class="in" type="datetime-local" id="start" required>
-            <p class="hint">Pick up and return at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri.</p>
+            <label class="f" for="startDate">Rental start date</label>
+            <input class="in" type="date" id="startDate" required>
           </div>
           <div>
-            <label class="f">Return by</label>
-            <input class="in" id="returnBy" readonly tabindex="-1" aria-live="polite" placeholder="Pick a start time">
+            <label class="f" for="startTime" id="timeLabel">Pick-up time</label>
+            <input class="in" type="time" id="startTime" step="900" required>
           </div>
         </div>
+        <label class="f">Return by</label>
+        <input class="in" id="returnBy" readonly tabindex="-1" aria-live="polite" placeholder="Pick a start date and time">
       </section>
 
       <!-- STEP 2 -->
@@ -184,8 +205,18 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             <div><label class="f" for="name">Full name (as on Aadhaar)</label><input class="in" id="name" autocomplete="name" maxlength="60"></div>
             <div><label class="f" for="phone">Mobile number</label><input class="in" id="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="98xxxxxxxx" maxlength="14"></div>
           </div>
+          <div class="two">
+            <div><label class="f" for="altName">Alternate contact: name</label><input class="in" id="altName" maxlength="60" placeholder="Family member or friend"></div>
+            <div><label class="f" for="altPhone">Alternate contact: mobile</label><input class="in" id="altPhone" type="tel" inputmode="numeric" maxlength="14"></div>
+          </div>
           <label class="f" for="email">Email (for your receipt)</label>
           <input class="in" id="email" type="email" autocomplete="email">
+          <label class="f" for="address">Current address</label>
+          <textarea class="in" id="address" maxlength="300" autocomplete="street-address" placeholder="Flat, building, street, area"></textarea>
+          <div class="two">
+            <div><label class="f" for="pincode">Pincode</label><input class="in" id="pincode" inputmode="numeric" maxlength="6" autocomplete="postal-code"></div>
+            <div></div>
+          </div>
           <div class="idbox">
             <b>Your Aadhaar QR code</b>
             <p class="hint" style="margin-top:4px">We read the big QR code on your Aadhaar to confirm it's genuine and that you're 18+. The picture stays on your phone.</p>
@@ -200,8 +231,26 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             </ul>
             <div class="qrstate" id="qrState" aria-live="polite"></div>
           </div>
+          <div class="idbox">
+            <b>A clear selfie holding your Aadhaar</b>
+            <p class="hint" style="margin-top:4px">Hold the card next to your face. You can cover the first 8 digits of the Aadhaar number with your finger.</p>
+            <div class="row">
+              <label>Take a selfie<input type="file" id="selfieCam" accept="image/*" capture="user"></label>
+              <label>Upload a photo<input type="file" id="selfieFile" accept="image/*"></label>
+            </div>
+            <div id="selfieState" aria-live="polite"></div>
+          </div>
+          <div class="idbox">
+            <b>Address proof <span class="opt-tag">(only if your current address is different from your Aadhaar)</span></b>
+            <p class="hint" style="margin-top:4px">Utility bill or rent agreement.</p>
+            <div class="row">
+              <label>Take a photo<input type="file" id="proofCam" accept="image/*" capture="environment"></label>
+              <label>Upload a photo<input type="file" id="proofFile" accept="image/*"></label>
+            </div>
+            <div id="proofState" aria-live="polite"></div>
+          </div>
           <label class="check"><input type="checkbox" id="consent">
-            <span>I'm 18 or older. I agree to WAGMI Gaming reading the QR code on my Aadhaar to check my name, age and address for this rental, and I accept the rental terms below.</span></label>
+            <span>I confirm these details are true. I agree to return the PS5 and accessories in the same condition, pay for any damage or loss, and pay the refundable security deposit. I'm 18 or older, I agree to WAGMI Gaming reading my Aadhaar QR to check my identity, and I accept the rental terms below.</span></label>
           <details class="terms">
             <summary>Rental terms and how we use your ID</summary>
             <ul id="termsList">
@@ -209,7 +258,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
               <li>Damage or missing items are deducted from the deposit.</li>
               <li>Bring the same Aadhaar to pick-up. We check it matches you.</li>
               <li>If you cancel, the deposit is refunded in full. Rent is not refunded once paid.</li>
-              <li>Your Aadhaar QR is read on your phone. We check UIDAI's digital signature and keep only your name, date of birth and address for this rental. We never store your Aadhaar number, photo or the QR picture.</li>
+              <li>Your Aadhaar QR is read on your phone. We check UIDAI's digital signature and keep only your name, date of birth and address for this rental, plus your selfie and address proof, stored privately. We never store your Aadhaar number or the QR.</li>
             </ul>
           </details>
         </div>
@@ -224,6 +273,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           <div class="when" id="tWhen">Pick a plan and start time</div>
           <div class="line"><span id="tPlan">Plan</span><span id="tRent">–</span></div>
           <div class="line" id="tAddRow" hidden><span>Add-ons</span><span id="tAdd">–</span></div>
+          <div class="line" id="tDelRow" hidden><span id="tDelLabel">Delivery</span><span id="tDel">–</span></div>
           <div class="line"><span>Security deposit (refundable)</span><span id="tDep">–</span></div>
           <div class="line total"><span>Pay now</span><span id="tTotal">–</span></div>
           <p class="dep">You get the deposit back after you return the PS5.</p>
@@ -250,7 +300,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, plan: null, c: 0, g: 0, booking: null, busy: false, qr: null };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -296,22 +346,40 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     });
   }
 
-  function startDate() { const v = $("start").value; return v ? new Date(v) : null; }
+  function startDate() {
+    const d = $("startDate").value, t = $("startTime").value;
+    return d && t ? new Date(`${d}T${t}`) : null;
+  }
   function setMinStart() {
-    const d = new Date(Date.now() + 70 * 60000); d.setSeconds(0, 0);
-    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    $("start").min = local;
+    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+    $("startDate").min = d.toISOString().slice(0, 10);
+  }
+  const deliveryFree = () => state.plan && state.plan.hours >= state.freeFrom;
+  function hoFee(id) { return deliveryFree() ? 0 : (state.handover.find((h) => h.id === id)?.fee ?? 0); }
+  function renderHandover() {
+    $("handover").innerHTML = state.handover.map((h) => {
+      const fee = hoFee(h.id);
+      const price = h.fee === 0 ? "Free" : deliveryFree() ? `<span class="free">Free</span>` : `+${inr(fee)}`;
+      return `<div class="opt"><input type="radio" name="ho" id="ho-${h.id}" value="${h.id}" ${state.ho === h.id ? "checked" : ""}>
+        <label for="ho-${h.id}"><span>${esc(h.label)}</span><b>${price}</b></label></div>`;
+    }).join("");
+    $("hoHint").innerHTML = deliveryFree()
+      ? '<span class="free">Free delivery and collection on 1 Week and 1 Month plans.</span>'
+      : "Delivery ₹200 one way, ₹300 both ways. Free on 1 Week and 1 Month plans. WAGMI Gaming: 1st Floor, Evolve Squash Court, Undri.";
+    $("timeLabel").textContent = state.ho === "deliver" || state.ho === "both" ? "Delivery time" : "Pick-up time";
   }
 
   function quote() {
     if (!state.plan) return null;
     const add = state.c * state.addons.controller.price + state.g * state.addons.game.price;
-    return { rent: state.plan.rent, add, dep: state.plan.deposit, total: state.plan.rent + add + state.plan.deposit };
+    const del = hoFee(state.ho);
+    return { rent: state.plan.rent, add, del, dep: state.plan.deposit, total: state.plan.rent + add + del + state.plan.deposit };
   }
 
   function refresh() {
     const b = state.booking;
-    const q = b ? { rent: b.rent, add: b.addons, dep: b.deposit, total: b.total } : quote();
+    const q = b ? { rent: b.rent, add: b.addons, del: b.delivery, dep: b.deposit, total: b.total } : quote();
+    if (!b) { renderHandover(); $("gamesNoteWrap").hidden = state.g === 0; }
     document.querySelectorAll(".stepper button").forEach((btn) => {
       const k = btn.dataset.k, max = k === "c" ? state.addons.controller.max : state.addons.game.max;
       btn.disabled = !!b || (btn.dataset.d === "-1" ? state[k] <= 0 : state[k] >= max);
@@ -327,16 +395,20 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     $("tRent").textContent = q ? inr(q.rent) : "–";
     $("tAddRow").hidden = !(q && q.add);
     $("tAdd").textContent = q ? inr(q.add) : "–";
+    const ho = b ? b.handover : state.ho;
+    $("tDelRow").hidden = !q || ho === "self";
+    $("tDelLabel").textContent = ho === "both" ? "Delivery + collection" : ho === "collect" ? "Collection" : "Delivery";
+    $("tDel").innerHTML = q ? (q.del ? inr(q.del) : '<span class="free">Free</span>') : "–";
     $("tDep").textContent = q ? inr(q.dep) : "–";
     $("tTotal").textContent = q ? inr(q.total) : "–";
     if (state.busy) return;
 
     const go = $("go");
     if (!b) {
-      const ok = state.plan && s && $("name").value.trim().length > 1 && /^[6-9]\d{9}$/.test(phoneDigits()) && state.qr && $("consent").checked;
+      const missing = missingField(s);
+      const ok = !missing;
       go.disabled = !ok; go.textContent = q ? `Verify ID and pay ${inr(q.total)}` : "Verify ID and pay";
-      $("goHint").textContent = ok ? "We check your Aadhaar, then open Razorpay (UPI, cards, netbanking)."
-        : !state.qr && state.plan && s ? "Add your Aadhaar QR code to continue." : "Fill in steps 1 and 2 to continue.";
+      $("goHint").textContent = ok ? "We check your Aadhaar, then open Razorpay (UPI, cards, netbanking)." : `Still needed: ${missing}.`;
     } else if (b.paid) {
       go.hidden = true; $("goHint").hidden = true;
     } else if (b.id_verified) {
@@ -346,7 +418,26 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       go.disabled = true; $("goHint").textContent = "";
     }
   }
-  function phoneDigits() { return $("phone").value.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, ""); }
+  const digits = (v) => v.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+  function phoneDigits() { return digits($("phone").value); }
+  function missingField(s) {
+    if (!state.plan) return "a plan";
+    if (!s) return "start date and time";
+    if (s.getTime() < Date.now() + 60 * 60000) return "a start time at least 1 hour from now";
+    if (state.g > 0 && $("gamesNote").value.trim().length < 2) return "which extra games";
+    if ($("name").value.trim().length < 2) return "your name";
+    if (!/^[6-9]\d{9}$/.test(phoneDigits())) return "your mobile number";
+    if ($("altName").value.trim().length < 2) return "alternate contact's name";
+    const alt = digits($("altPhone").value);
+    if (!/^[6-9]\d{9}$/.test(alt)) return "alternate contact's mobile";
+    if (alt === phoneDigits()) return "a different alternate number";
+    if ($("address").value.trim().length < 10) return "your current address";
+    if (!/^[1-9]\d{5}$/.test($("pincode").value.trim())) return "pincode";
+    if (!state.qr) return "your Aadhaar QR";
+    if (!state.selfie) return "a selfie holding your Aadhaar";
+    if (!$("consent").checked) return "the declaration tick";
+    return "";
+  }
 
   // ---------- booking state from server ----------
   function lockForm(lock) {
@@ -358,7 +449,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (lock && b) {
       const extras = [b.extra_controllers && `${b.extra_controllers} extra controller${b.extra_controllers > 1 ? "s" : ""}`,
                       b.extra_games && `${b.extra_games} extra game${b.extra_games > 1 ? "s" : ""}`].filter(Boolean).join(", ");
-      pk.innerHTML = `<b>${esc(b.plan.label)}</b>${extras ? " + " + extras : ""}. Pick up ${fmt(new Date(b.start_at))}, return by ${fmt(new Date(b.end_at))}.`;
+      pk.innerHTML = `<b>${esc(b.plan.label)}</b>${extras ? " + " + extras : ""}. Starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.`;
     }
   }
   function renderBooking() {
@@ -387,8 +478,10 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     $("done").innerHTML = `<section class="step done-card">
       <h2 style="justify-content:center"><span class="n" style="background:var(--ok);color:#06160c">✓</span>You're booked</h2>
       <div class="ref">${esc(b.ref)}</div>
-      <p><b>${esc(b.plan.label)}</b> · pick up ${fmt(new Date(b.start_at))}, return by ${fmt(new Date(b.end_at))}.</p>
-      <p>Paid ${inr(b.total)}, including the ${inr(b.deposit)} refundable deposit. Bring your Aadhaar to pick-up at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri.</p>
+      <p><b>${esc(b.plan.label)}</b> · starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.</p>
+      <p>Paid ${inr(b.total)}, including the ${inr(b.deposit)} refundable deposit. ${b.handover === "deliver" || b.handover === "both"
+        ? "We'll deliver to the address you gave and call before we arrive. Keep your Aadhaar handy."
+        : "Bring your Aadhaar to pick-up at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri."}</p>
       <p>Questions? WhatsApp <a href="https://wa.me/919272399298?text=${encodeURIComponent("Hi, my PS5 rental booking is " + b.ref)}">+91 92723 99298</a> with your booking code.</p>
     </section>`;
     try { localStorage.removeItem("wagmiBooking"); } catch {}
@@ -417,9 +510,13 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           plan_id: state.plan.id, extra_controllers: state.c, extra_games: state.g,
           start_at: startDate().toISOString(), name: $("name").value, phone: $("phone").value,
           email: $("email").value, consent: $("consent").checked, qr: state.qr,
+          handover: state.ho, extra_games_note: state.g > 0 ? $("gamesNote").value : "",
+          alt_name: $("altName").value, alt_phone: $("altPhone").value,
+          address: $("address").value, pincode: $("pincode").value,
+          selfie: state.selfie, address_proof: state.proof,
         });
         remember(r.id, r.token);
-        state.qr = null; // not needed any more
+        state.qr = state.selfie = state.proof = null; // not needed any more
         state.booking = r.booking;
         busy(false);
         renderBooking();
@@ -509,7 +606,34 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   ["qrCam", "qrFile"].forEach((id) => $(id).addEventListener("click", () => { loadZxing().catch(() => {}); }));
 
   // ---------- start ----------
-  ["name", "phone", "email", "consent", "start"].forEach((id) => $(id).addEventListener("input", refresh));
+  ["name", "phone", "email", "consent", "startDate", "startTime", "altName", "altPhone", "address", "pincode", "gamesNote"]
+    .forEach((id) => $(id).addEventListener("input", refresh));
+  $("handover").addEventListener("change", (e) => { if (e.target.name === "ho") { state.ho = e.target.value; refresh(); } });
+
+  // ---------- photos: shrunk on the phone to a small JPEG before sending ----------
+  async function shrink(file, max = 1400, quality = 0.8) {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
+    if (!bmp) throw new Error("Couldn't open that picture. Try another photo.");
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", quality);
+  }
+  function photoInput(ids, key, box, label) {
+    ids.forEach((id) => $(id).addEventListener("change", async (e) => {
+      const f = e.target.files[0]; e.target.value = "";
+      if (!f) return;
+      $(box).innerHTML = '<div class="thumb"><span class="spin" aria-hidden="true"></span>Preparing photo…</div>';
+      try {
+        state[key] = await shrink(f);
+        $(box).innerHTML = `<div class="thumb"><img src="${state[key]}" alt="">✓ ${label} added</div>`;
+      } catch (err) { state[key] = null; $(box).innerHTML = `<div class="qrstate bad">${esc(err.message)}</div>`; }
+      refresh();
+    }));
+  }
+  photoInput(["selfieCam", "selfieFile"], "selfie", "selfieState", "Selfie");
+  photoInput(["proofCam", "proofFile"], "proof", "proofState", "Address proof");
   $("consent").addEventListener("change", refresh);
 
   (async () => {
@@ -526,6 +650,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     try {
       const p = await call("plans");
       state.plans = p.plans; state.addons = p.addons;
+      state.handover = p.handover || []; state.freeFrom = p.free_delivery_from_hours || 168;
       $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000 (₹5,000 for 1 month), refunded when you return it.`;
       renderPlans();
       if (!p.open) { $("paused").hidden = false; $("app").hidden = true; return; }

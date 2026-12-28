@@ -35,8 +35,11 @@ export function memDb(settings: Record<string, string> = {}): Db & { rows: Booki
     async countByPhoneSince(ph, since) { return rows.filter((b) => b.phone === ph && b.created_at >= since).length; },
     async countKycSince() { return 0; },
     async settings() { return s; },
+    async uploadDoc(path, bytes) { docs.set(path, bytes.length); },
   };
 }
+export const docs = new Map<string, number>();
+const fakeJpeg = () => { const b = crypto.getRandomValues(new Uint8Array(4000)); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; return btoa(String.fromCharCode(...b)); };
 
 let payStatus = "captured";
 let paidAmount = 0;
@@ -60,7 +63,8 @@ const adult = { version: "V2" as const, name: "Rohan Patil", dob: "02-02-1995", 
 const startBody = async (over: Record<string, unknown> = {}, id = adult) => ({
   action: "start", plan_id: "3d", extra_controllers: 1, extra_games: 0, start_at: tomorrow(),
   name: "Rohan Patil", phone: "+91 98220 12345", email: "rohan@example.com", consent: true,
-  qr: await makeQr(id, privateKey), ...over,
+  alt_name: "Suresh Patil", alt_phone: "9890011122", address: "B-402, Bellagio, Bhintade Nagar, Undri, Pune", pincode: "411060",
+  handover: "self", selfie: fakeJpeg(), qr: await makeQr(id, privateKey), ...over,
 });
 
 Deno.test("prices match the poster", () => {
@@ -69,6 +73,12 @@ Deno.test("prices match the poster", () => {
   assertEquals(quote("3d", 1, 0).total, 2900 + 250 + 2000);
   assertEquals(quote("1w", 1, 1).total, 3900 + 500 + 2000);
   assertEquals(quote("1m", 0, 0).total, 12000 + 5000);
+  // Delivery: ₹200 one side, ₹300 both, free for a week or more
+  assertEquals(quote("12h", 0, 0, "deliver").total, 800 + 200 + 2000);
+  assertEquals(quote("24h", 0, 0, "collect").delivery, 200);
+  assertEquals(quote("3d", 1, 0, "both").total, 2900 + 250 + 300 + 2000);
+  assertEquals(quote("1w", 0, 0, "both").delivery, 0);
+  assertEquals(quote("1m", 0, 0, "deliver").delivery, 0);
 });
 
 Deno.test("QR decode: V2 and legacy layouts, signature, phone match", async () => {
@@ -105,6 +115,9 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   const row = db.rows[0];
   assertEquals(row.id_phone_match, true); assertEquals(row.id_name_match, true);
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
+  assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
+  assertEquals(row.selfie_path, `${row.ref}/selfie.jpg`); assert(docs.has(`${row.ref}/selfie.jpg`));
+  assertEquals(row.address_proof_path, null);
   // No Aadhaar digits, reference id, photo or raw QR stored
   const stored = JSON.stringify(row);
   assert(!stored.includes("1234202612"), "reference id must not be stored");
@@ -153,8 +166,27 @@ Deno.test("ID checks: forged, not-a-QR, under 18, phone/name mismatch flagged", 
   assertEquals(other.body.booking.name, "Rohan Patil", "booking uses the name on the Aadhaar");
 });
 
+Deno.test("delivery fee is charged on short plans and saved", async () => {
+  const db = memDb(); const d = deps(db);
+  const s = await post(d, await startBody({ plan_id: "24h", extra_controllers: 0, handover: "both", address_proof: fakeJpeg() }));
+  assertEquals(s.status, 200, JSON.stringify(s.body));
+  assertEquals(s.body.booking.total, 1200 + 300 + 2000);
+  assertEquals(db.rows[0].delivery_fee_inr, 300);
+  assert(db.rows[0].address_proof_path.endsWith("address-proof.jpg"));
+  const o = await post(d, { action: "create_order", id: s.body.id, token: s.body.token });
+  assertEquals(o.body.amount, 350000);
+});
+
 Deno.test("form checks", async () => {
   const d = deps(memDb());
+  assertEquals((await post(d, await startBody({ selfie: "" }))).status, 400);
+  assertEquals((await post(d, await startBody({ selfie: btoa("not a photo".repeat(300)) }))).status, 400);
+  assertEquals((await post(d, await startBody({ alt_phone: "9822012345" }))).status, 400);
+  assertEquals((await post(d, await startBody({ alt_name: "" }))).status, 400);
+  assertEquals((await post(d, await startBody({ pincode: "4110" }))).status, 400);
+  assertEquals((await post(d, await startBody({ address: "Pune" }))).status, 400);
+  assertEquals((await post(d, await startBody({ handover: "drone" }))).status, 400);
+  assertEquals((await post(d, await startBody({ extra_games: 1, extra_games_note: "" }))).status, 400);
   assertEquals((await post(d, await startBody({ consent: false }))).status, 400);
   assertEquals((await post(d, await startBody({ phone: "12345" }))).status, 400);
   assertEquals((await post(d, await startBody({ plan_id: "free" }))).status, 400);

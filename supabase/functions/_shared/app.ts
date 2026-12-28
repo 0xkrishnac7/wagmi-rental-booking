@@ -4,7 +4,7 @@
 //   status         → booking summary (to resume a booking)
 //   create_order   → Razorpay order for rent + add-ons + deposit (amount worked out here)
 //   verify_payment → checks Razorpay's signature and payment, marks the booking paid
-import { ADDONS, INCLUDED, PLANS, getPlan, quote, UserError } from "./pricing.ts";
+import { ADDONS, FREE_DELIVERY_FROM_HOURS, HANDOVER, INCLUDED, PLANS, getPlan, quote, UserError } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
 import { ageFrom, Env, Razorpay } from "./providers.ts";
 import { formatQrAddress, parseSecureQr, phoneMatches, QrError, verifyUidaiSignature } from "./aadhaarQr.ts";
@@ -52,7 +52,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
 async function plansAction({ db }: Deps) {
   const s = await db.settings();
-  return { open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS };
+  return {
+    open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS,
+    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS,
+  };
 }
 
 async function startAction(b: any, deps: Deps) {
@@ -61,13 +64,26 @@ async function startAction(b: any, deps: Deps) {
   const s = await db.settings();
   if (s.bookings_open === "false") throw new UserError(`Online bookings are paused right now. ${CALL}`);
 
-  const q = quote(b.plan_id, b.extra_controllers, b.extra_games);
+  const q = quote(b.plan_id, b.extra_controllers, b.extra_games, b.handover);
   const typedName = String(b.name ?? "").trim().replace(/\s+/g, " ");
   if (typedName.length < 2 || typedName.length > 60) throw new UserError("Enter your full name.");
   const phone = normalisePhone(b.phone);
   const email = String(b.email ?? "").trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new UserError("That email doesn't look right.");
-  if (b.consent !== true) throw new UserError("Please tick the box to agree to the ID check and rental terms.");
+  if (b.consent !== true) throw new UserError("Please tick the declaration to continue.");
+  const altName = cleanText(b.alt_name, 60);
+  if (altName.length < 2) throw new UserError("Add an alternate contact's name.");
+  const altPhone = normalisePhone(b.alt_phone, "alternate contact's");
+  if (altPhone === phone) throw new UserError("The alternate contact needs a different number from yours.");
+  const address = cleanText(b.address, 300);
+  if (address.length < 10) throw new UserError("Add your current address.");
+  const pincode = String(b.pincode ?? "").trim();
+  if (!/^[1-9]\d{5}$/.test(pincode)) throw new UserError("Enter a 6-digit pincode.");
+  const gamesNote = cleanText(b.extra_games_note, 120);
+  if (q.extraGames > 0 && gamesNote.length < 2) throw new UserError("Tell us which extra games you want.");
+  const selfie = jpegFrom(b.selfie, "selfie holding your Aadhaar");
+  if (!selfie) throw new UserError("Add a selfie holding your Aadhaar.");
+  const addressProof = jpegFrom(b.address_proof, "address proof");
 
   const start = new Date(String(b.start_at ?? ""));
   if (isNaN(start.getTime())) throw new UserError("Pick a start date and time.");
@@ -85,11 +101,20 @@ async function startAction(b: any, deps: Deps) {
 
   await assertAvailable(db, s, start.toISOString(), end.toISOString());
 
+  // Private photos, stored under the booking code.
+  const ref = bookingRef();
+  await db.uploadDoc(`${ref}/selfie.jpg`, selfie, "image/jpeg");
+  if (addressProof) await db.uploadDoc(`${ref}/address-proof.jpg`, addressProof, "image/jpeg");
+
   const row = await db.insert({
-    ref: bookingRef(), access_token: randomToken(), status: "verified",
+    ref, access_token: randomToken(), status: "verified",
     plan_id: q.plan.id, extra_controllers: q.extraControllers, extra_games: q.extraGames,
     start_at: start.toISOString(), end_at: end.toISOString(),
     customer_name: typedName, phone, email: email || null,
+    alt_contact_name: altName, alt_contact_phone: altPhone, address, pincode,
+    handover: q.handover, delivery_fee_inr: q.delivery, extra_games_note: gamesNote || null,
+    selfie_path: `${ref}/selfie.jpg`, address_proof_path: addressProof ? `${ref}/address-proof.jpg` : null,
+    declared_at: now.toISOString(),
     kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
     id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
     id_qr_signer: id.signer, id_phone_match: id.phoneMatch, id_name_match: id.nameMatch,
@@ -130,18 +155,18 @@ async function createOrderAction(b: any, deps: Deps) {
   if (!["verified", "payment_pending"].includes(row.status)) throw new UserError("Please finish the ID check first.");
 
   // Re-quote on the server. Never trust an amount from the browser.
-  const q = quote(row.plan_id, row.extra_controllers, row.extra_games);
+  const q = quote(row.plan_id, row.extra_controllers, row.extra_games, row.handover ?? "self");
   const s = await db.settings();
   await assertAvailable(db, s, row.start_at, row.end_at, row.id);
 
   const order = await razorpay.createOrder(q.totalPaise, row.ref, {
     booking_id: row.id, booking_ref: row.ref,
-    plan: q.plan.label, rent_inr: String(q.rent + q.addons), deposit_inr: String(q.deposit),
-    phone: row.phone,
+    plan: q.plan.label, rent_inr: String(q.rent + q.addons), delivery_inr: String(q.delivery),
+    deposit_inr: String(q.deposit), handover: q.handover, phone: row.phone,
   });
   row = await db.update(row.id, {
     status: "payment_pending", razorpay_order_id: order.id, order_created_at: new Date().toISOString(),
-    rent_inr: q.rent, addons_inr: q.addons, deposit_inr: q.deposit, total_inr: q.total,
+    rent_inr: q.rent, addons_inr: q.addons, delivery_fee_inr: q.delivery, deposit_inr: q.deposit, total_inr: q.total,
   });
   return {
     key_id: razorpay.keyId, order_id: order.id, amount: q.totalPaise, currency: "INR",
@@ -202,10 +227,26 @@ async function load(b: any, db: Db): Promise<Booking> {
   return row;
 }
 
-function normalisePhone(v: unknown): string {
+function normalisePhone(v: unknown, whose = "your"): string {
   const d = String(v ?? "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
-  if (!/^[6-9]\d{9}$/.test(d)) throw new UserError("Enter a 10-digit Indian mobile number.");
+  if (!/^[6-9]\d{9}$/.test(d)) throw new UserError(`Enter ${whose} 10-digit Indian mobile number.`);
   return d;
+}
+
+function cleanText(v: unknown, max: number): string {
+  return String(v ?? "").replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+const MAX_PHOTO_BYTES = 1_800_000;
+/** A base64 JPEG from the page (already shrunk on the phone). Null if not given. */
+function jpegFrom(v: unknown, what: string): Uint8Array | null {
+  if (v == null || v === "") return null;
+  const b64 = String(v).replace(/^data:image\/jpeg;base64,/, "");
+  if (b64.length > MAX_PHOTO_BYTES * 1.4) throw new UserError(`The ${what} photo is too large. Try again.`);
+  let bytes: Uint8Array;
+  try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { throw new UserError(`The ${what} photo didn't upload properly. Try again.`); }
+  if (bytes.length < 2000 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new UserError(`The ${what} photo didn't upload properly. Try again.`);
+  return bytes;
 }
 
 function publicView(row: Booking) {
@@ -217,6 +258,7 @@ function publicView(row: Booking) {
     start_at: row.start_at, end_at: row.end_at,
     name: row.id_name || row.customer_name, phone: row.phone,
     id_verified: ["verified", "payment_pending", "paid", "active", "returned"].includes(row.status),
+    handover: row.handover ?? "self", delivery: row.delivery_fee_inr ?? 0,
     rent: row.rent_inr, addons: row.addons_inr, deposit: row.deposit_inr, total: row.total_inr,
     paid: row.status === "paid" || row.status === "active",
     payment_id: row.razorpay_payment_id ?? null,

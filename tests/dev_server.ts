@@ -22,7 +22,9 @@ const db: Db = {
   async countByPhoneSince() { return 0; },
   async countKycSince() { return 0; },
   async settings() { return settings; },
+  async uploadDoc(path, bytes) { docs.set(path, bytes.length); },
 };
+const docs = new Map<string, number>();
 const payments = new Map<string, { order_id: string; amount: number }>();
 let n = 0;
 const fake: typeof fetch = async (input, init) => {
@@ -54,10 +56,11 @@ Deno.serve({ port: PORT }, async (req) => {
     return Response.json({ razorpay_order_id: order, razorpay_payment_id: id, razorpay_signature: await hmacSha256Hex(S.RAZORPAY_KEY_SECRET, `${order}|${id}`) });
   }
   if (u.pathname === "/rows") return Response.json(rows);
+  if (u.pathname === "/docs") return Response.json(Object.fromEntries(docs));
   const file = u.pathname === "/" ? "index.html" : u.pathname.slice(1);
   try {
     let body: string | Uint8Array = await Deno.readFile(new URL(`../web/${file}`, import.meta.url));
     if (file === "index.html") body = new TextDecoder().decode(body).replace(/window\.WAGMI_API = "[^"]*"/, 'window.WAGMI_API = "/api"').replace("https://checkout.razorpay.com/v1/checkout.js", "/fake-checkout.js");
-    return new Response(body, { headers: { "content-type": ({ html: "text/html", ttf: "font/ttf", js: "text/javascript", wasm: "application/wasm" } as Record<string, string>)[file.split(".").pop()!] ?? "image/png" } });
+    return new Response(body as BodyInit, { headers: { "content-type": ({ html: "text/html", ttf: "font/ttf", js: "text/javascript", wasm: "application/wasm" } as Record<string, string>)[file.split(".").pop()!] ?? "image/png" } });
   } catch { return new Response("not found", { status: 404 }); }
 });
