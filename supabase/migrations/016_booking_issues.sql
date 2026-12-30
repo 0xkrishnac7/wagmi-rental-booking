@@ -17,6 +17,9 @@ create table if not exists booking_issues (
 );
 create index if not exists booking_issues_phone_at on booking_issues (phone, at desc);
 alter table booking_issues enable row level security;   -- server key only, no public access
+-- This project doesn't auto-grant API access to new tables: the server role needs it explicitly.
+grant select, insert, update, delete on public.booking_issues to service_role;
+grant usage, select on sequence public.booking_issues_id_seq to service_role;
 
 select cron.unschedule('booking-issues-cleanup') where exists (select 1 from cron.job where jobname = 'booking-issues-cleanup');
 select cron.schedule('booking-issues-cleanup', '17 3 * * *', $$delete from booking_issues where at < now() - interval '30 days'$$);

@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
         with: { deno-version: v2.x }
+      - run: python3 tests/migrations_check.py
       - run: deno test -A tests/flow_test.ts tests/ig_intent_test.ts tests/ig_bot_test.ts tests/telegram_test.ts tests/mailer_test.ts tests/whatsapp_test.ts
 
   # A full booking in a real browser (phone + desktop), in both ID-check modes. If the page can't take a

@@ -198,3 +198,14 @@ Secrets: `WA_TOKEN` (permanent system-user token) and `WA_PHONE_ID` (Phone numbe
 One tap opens WhatsApp on the WAGMI phone with the message already typed; just hit Send.
 Reminders never go out at night: a reminder due between 10 PM and 9 AM moves to 9 PM the evening before
 (or 9 AM, if the rental hadn't started by 9 PM).
+
+## When a customer can't book (safety nets)
+
+- **🆘 Customer stuck alert (Telegram):** if the site refuses the same customer twice within 30 minutes, the
+  group gets their name, phone and the reason. Call or WhatsApp them. Every refusal is also kept for 30 days in
+  the `booking_issues` table (reason + Aadhaar QR *format* only, never its content).
+- **Manual ID check (`KYC_MANUAL_FALLBACK`, on by default):** if the automatic Aadhaar check fails, the customer
+  can still pay; Telegram/email say "⚠️ ID NOT auto-verified" with the Aadhaar photos. Set the secret to `off`
+  for the strict automatic-only check.
+- **Before every deploy**, GitHub runs a full booking in a real browser (phone + desktop, both ID modes) and
+  checks every database table is granted to the server. If either fails, nothing goes live.
