@@ -147,3 +147,17 @@ chat for 6 hours after a team member replies there.
   `ig_bot_config`), `IG_APP_SECRET` (Instagram app secret), `IG_VERIFY_TOKEN` (any phrase, same as in Meta),
   `IG_ACCOUNT_ID` (optional), `IG_RENTAL_AD_IDS` (comma-separated ad IDs of rental ads).
 - Backup inbox check every 2 minutes: run `012_ig_bot_poll.sql` once the token is saved.
+
+## Telegram team alerts (`telegram-bot`)
+
+Every booking that reaches "payment to confirm" is posted to the team's Telegram group with the payment screenshot
+and buttons **✅ Mark paid** / **❌ Cancel** (each asks "are you sure?"). Marking paid updates the booking (customer's
+page shows "You're booked") and gives a one-tap WhatsApp confirmation to send the customer. Unconfirmed after
+90 minutes → reminder in the group.
+
+Setup (once):
+1. Run `013_telegram.sql`.
+2. Telegram → @BotFather → `/newbot` → copy the token → Supabase → Edge Functions → Secrets → `TELEGRAM_BOT_TOKEN`.
+3. Run `014_telegram_jobs.sql` (connects the bot and schedules reminders).
+4. Add the bot to the team group, send `/id` in the group → save the number it replies with as secret `TELEGRAM_CHAT_ID`.
+Only taps from that group are accepted.

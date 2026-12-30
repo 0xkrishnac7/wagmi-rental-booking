@@ -351,7 +351,8 @@ Deno.test("allowed origins: several site addresses, comma-separated", async () =
 
 Deno.test("UPI mode: QR details, screenshot upload, PS5 held until staff confirm", async () => {
   const db = memDb();
-  const d = { ...deps(db), env: (k: string) => k === "PAYMENT_MODE" ? "" : SECRETS[k] };
+  const notified: string[] = [];
+  const d = { ...deps(db), env: (k: string) => k === "PAYMENT_MODE" ? "" : SECRETS[k], notify: async (r: any) => { notified.push(r.ref); } };
   const p = await post(d, { action: "plans" });
   assertEquals(p.body.payment.mode, "upi"); assertEquals(p.body.payment.upi_id, "Q005748020@ybl");
   const s = await post(d, await startBody());
@@ -375,6 +376,7 @@ Deno.test("UPI mode: QR details, screenshot upload, PS5 held until staff confirm
   assertEquals(await db.countOverlapping(row.start_at, row.end_at), 1);
   // Re-sending a screenshot is fine; staff mark it paid in Supabase
   assertEquals((await post(d, { action: "submit_payment", id, token, screenshot: fakeJpeg() })).status, 200);
+  assertEquals(notified, [row.ref], "team alerted once per booking");
   row.status = "paid";
   const st = await post(d, { action: "status", id, token });
   assertEquals(st.body.paid, true);

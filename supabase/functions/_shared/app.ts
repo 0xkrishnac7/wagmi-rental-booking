@@ -17,7 +17,9 @@ import type { Booking, Db } from "./db.ts";
 /** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
 export const TERMS_VERSION = "v7-2026-12-30";
 
-export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
+export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date;
+  /** Tells the team about a booking waiting for payment confirmation (Telegram). Never blocks the booking. */
+  notify?: (row: Booking) => Promise<void> }
 
 const MAX_BOOKINGS_PER_PHONE_PER_DAY = 4;
 
@@ -251,10 +253,12 @@ async function submitPaymentAction(b: any, deps: Deps) {
   if (row.status !== "payment_submitted") await assertAvailable(db, await db.settings(), row.start_at, row.end_at, row.id);
   const path = `${row.ref}/payment.jpg`;
   await db.uploadDoc(path, shot, "image/jpeg");
+  const firstTime = row.status !== "payment_submitted";
   row = await db.update(row.id, {
     status: "payment_submitted", payment_proof_path: path, payment_submitted_at: new Date().toISOString(),
     rent_inr: q.rent, addons_inr: q.addons, delivery_fee_inr: q.delivery, deposit_inr: q.deposit, total_inr: q.total,
   });
+  if (firstTime && deps.notify) await deps.notify(row).catch((e) => console.error("notify", e));
   return publicView(row);
 }
 
