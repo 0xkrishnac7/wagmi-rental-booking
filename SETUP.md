@@ -161,3 +161,18 @@ Setup (once):
 3. Run `014_telegram_jobs.sql` (connects the bot and schedules reminders).
 4. Add the bot to the team group, send `/id` in the group → save the number it replies with as secret `TELEGRAM_CHAT_ID`.
 Only taps from that group are accepted.
+
+## Customer emails (from wagmigaminglounge@gmail.com)
+
+The site emails customers from WAGMI's Gmail:
+- **Booking received**: right after they upload the payment screenshot.
+- **Booking confirmed**: when someone taps **Mark paid** in the Telegram group (full details, pick-up/delivery, the 1-hour photo/video rule, deposit).
+- **Booking cancelled**: when someone taps **Cancel** in Telegram.
+
+The Telegram message then says "📧 Email sent to …" (or "use WhatsApp" if there was no email or it failed).
+Sent emails appear in the Gmail account's **Sent** folder, and customer replies land in its inbox.
+
+Setup (once): turn on 2-Step Verification for wagmigaminglounge@gmail.com, create an **App password**
+at https://myaccount.google.com/apppasswords, and save it in Supabase → Edge Functions → Secrets as
+`GMAIL_APP_PASSWORD`. Without it, no emails are sent (everything else works as before).
+If the Gmail password is ever changed, Google cancels app passwords: make a new one and replace the secret.

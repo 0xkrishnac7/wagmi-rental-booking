@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
         with: { deno-version: v2.x }
-      - run: deno test -A tests/flow_test.ts tests/ig_intent_test.ts tests/ig_bot_test.ts tests/telegram_test.ts
+      - run: deno test -A tests/flow_test.ts tests/ig_intent_test.ts tests/ig_bot_test.ts tests/telegram_test.ts tests/mailer_test.ts
 
   api:
     needs: test

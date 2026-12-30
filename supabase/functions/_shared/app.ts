@@ -19,7 +19,9 @@ export const TERMS_VERSION = "v8-2026-12-30";
 
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date;
   /** Tells the team about a booking waiting for payment confirmation (Telegram). Never blocks the booking. */
-  notify?: (row: Booking) => Promise<void> }
+  notify?: (row: Booking) => Promise<void>;
+  /** Emails the customer (from WAGMI's Gmail). Never blocks the booking. */
+  mail?: (row: Booking, kind: "received" | "confirmed" | "cancelled") => Promise<string> }
 
 const MAX_BOOKINGS_PER_PHONE_PER_DAY = 4;
 
@@ -94,7 +96,8 @@ async function startAction(b: any, deps: Deps) {
   if (typedName.length < 2 || typedName.length > 60) throw new UserError("Enter your full name.");
   const phone = normalisePhone(b.phone);
   const email = String(b.email ?? "").trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new UserError("That email doesn't look right.");
+  if (!email) throw new UserError("Add your email: we send your booking confirmation there.");
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email)) throw new UserError("That email doesn't look right.");
   if (b.consent !== true) throw new UserError("Please tick the declaration to continue.");
   if (b.terms !== true) throw new UserError("Please agree to the Terms & Conditions to continue.");
   const altName = cleanText(b.alt_name, 60);
@@ -259,6 +262,7 @@ async function submitPaymentAction(b: any, deps: Deps) {
     rent_inr: q.rent, addons_inr: q.addons, delivery_fee_inr: q.delivery, deposit_inr: q.deposit, total_inr: q.total,
   });
   if (firstTime && deps.notify) await deps.notify(row).catch((e) => console.error("notify", e));
+  if (firstTime && deps.mail) await deps.mail(row, "received").catch((e) => console.error("mail", e));
   return publicView(row);
 }
 
@@ -306,7 +310,7 @@ async function verifyPaymentAction(b: any, deps: Deps) {
 // ---------- shared steps ----------
 
 /** Confirms the payment with Razorpay itself (amount + order), captures it if needed, marks paid. */
-export async function markPaid(row: Booking, paymentId: string, { db, razorpay }: Deps): Promise<Booking> {
+export async function markPaid(row: Booking, paymentId: string, { db, razorpay, mail }: Deps): Promise<Booking> {
   if (row.status === "paid" || row.status === "active") return row;
   let p = await razorpay.getPayment(paymentId);
   const expected = Number(row.total_inr) * 100;
@@ -315,7 +319,9 @@ export async function markPaid(row: Booking, paymentId: string, { db, razorpay }
   }
   if (p.status === "authorized") p = await razorpay.capture(paymentId, expected);
   if (p.status !== "captured") throw new UserError(`Payment isn't complete yet. If money was taken, ${CALL_LC}`);
-  return db.update(row.id, { status: "paid", razorpay_payment_id: paymentId, paid_at: new Date().toISOString() });
+  const paid = await db.update(row.id, { status: "paid", razorpay_payment_id: paymentId, paid_at: new Date().toISOString() });
+  if (mail) await mail(paid, "confirmed").catch((e) => console.error("mail", e));
+  return paid;
 }
 
 /** Loose name check: every word of the shorter name appears in the other (ignores case, dots, initials order). */

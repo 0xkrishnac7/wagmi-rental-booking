@@ -6,6 +6,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { serverKey } from "../_shared/db.ts";
 import { safeEqual } from "../_shared/crypto.ts";
 import { bookingCaption, handleTgUpdate, mainKeyboard, sendReminder, tgApi } from "../_shared/telegram.ts";
+import { customerMailer } from "../_shared/mailer.ts";
 
 // Sample booking for a test alert (?test=1). Its buttons work but change nothing in the database.
 const TEST_REF = "WG-TEST1";
@@ -67,7 +68,10 @@ Deno.serve(async (req) => {
         return data;
       },
     };
-    await handleTgUpdate(await req.json(), { tg, chatId: env("TELEGRAM_CHAT_ID"), store });
+    const mailer = customerMailer(env);
+    // The sample test booking never emails anyone
+    const mail = mailer && (async (row: Record<string, any>, kind: "confirmed" | "cancelled") => row.ref === TEST_REF ? "off" : mailer(row, kind));
+    await handleTgUpdate(await req.json(), { tg, chatId: env("TELEGRAM_CHAT_ID"), store, mail: mail || undefined });
     return new Response("ok");
   } catch (e) {
     console.error("telegram-bot", e);

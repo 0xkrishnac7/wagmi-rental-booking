@@ -96,7 +96,16 @@ export interface TgStore {
 }
 
 /** Handles a Telegram update: button taps from the team group, and /id to find the group's chat id. */
-export async function handleTgUpdate(u: any, deps: { tg: TgApi; chatId?: string; store: TgStore; now?: () => Date }): Promise<string> {
+type Mailer = (row: Row, kind: "confirmed" | "cancelled") => Promise<string>;
+/** One line for the team saying whether the customer got the email. */
+export function mailLine(r: string | undefined, b: Row): string {
+  if (r === "sent") return `\n📧 Email sent to ${esc(b.email)}`;
+  if (r === "no_email") return `\n📧 No email on this booking: use WhatsApp`;
+  if (r === "failed") return `\n⚠️ Email didn't send: use WhatsApp`;
+  return "";
+}
+
+export async function handleTgUpdate(u: any, deps: { tg: TgApi; chatId?: string; store: TgStore; now?: () => Date; mail?: Mailer }): Promise<string> {
   const { tg, store } = deps;
   const msg = u?.message;
   if (msg && /^\/(id|start)\b/.test(String(msg.text ?? ""))) {
@@ -124,7 +133,8 @@ export async function handleTgUpdate(u: any, deps: { tg: TgApi; chatId?: string;
     if (b.status === "paid" || b.status === "active") { await answer("Already marked paid."); return "already_paid"; }
     if (b.status === "cancelled") { await answer("This booking was cancelled."); return "was_cancelled"; }
     const row = await store.update(ref, { status: "paid", paid_at: new Date().toISOString(), staff_notes: `Paid confirmed on Telegram by ${who}` });
-    await editText(bookingCaption(row, "✅ <b>PS5 booking confirmed</b>") + `\n\n✅ <b>Marked PAID</b> by ${esc(who)} · ${esc(when)}`,
+    const sent = deps.mail ? await deps.mail(row, "confirmed").catch(() => "failed") : undefined;
+    await editText(bookingCaption(row, "✅ <b>PS5 booking confirmed</b>") + `\n\n✅ <b>Marked PAID</b> by ${esc(who)} · ${esc(when)}` + mailLine(sent, row),
       { inline_keyboard: [[{ text: "💬 Send confirmation on WhatsApp", url: whatsappConfirmLink(row) }]] });
     await answer("Marked paid ✅");
     return "paid";
@@ -132,7 +142,8 @@ export async function handleTgUpdate(u: any, deps: { tg: TgApi; chatId?: string;
   if (op === "C") {
     if (b.status === "paid" || b.status === "active") { await answer("Already paid: cancel it in Supabase if needed."); return "already_paid"; }
     const row = await store.update(ref, { status: "cancelled", staff_notes: `Cancelled on Telegram by ${who}` });
-    await editText(bookingCaption(row, "❌ <b>PS5 booking cancelled</b>") + `\n\n❌ <b>Cancelled</b> by ${esc(who)} · ${esc(when)}`);
+    const sent = deps.mail ? await deps.mail(row, "cancelled").catch(() => "failed") : undefined;
+    await editText(bookingCaption(row, "❌ <b>PS5 booking cancelled</b>") + `\n\n❌ <b>Cancelled</b> by ${esc(who)} · ${esc(when)}` + mailLine(sent, row));
     await answer("Cancelled");
     return "cancelled";
   }

@@ -240,8 +240,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             <div><label class="f" for="altName">Alternate contact: name</label><input class="in" id="altName" maxlength="60" placeholder="Family member or friend"></div>
             <div><label class="f" for="altPhone">Alternate contact: mobile</label><input class="in" id="altPhone" type="tel" inputmode="numeric" maxlength="14"></div>
           </div>
-          <label class="f" for="email">Email (for your receipt)</label>
-          <input class="in" id="email" type="email" autocomplete="email">
+          <label class="f" for="email">Email (we send your booking confirmation here)</label>
+          <input class="in" id="email" type="email" autocomplete="email" inputmode="email" required>
           <label class="f" for="address">Current address</label>
           <textarea class="in" id="address" maxlength="300" autocomplete="street-address" placeholder="Flat, building, street, area"></textarea>
           <div class="two">
@@ -721,6 +721,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!state.gp.free) return "your free game";
     if ($("name").value.trim().length < 2) return "your name";
     if (!/^[6-9]\d{9}$/.test(phoneDigits())) return "your mobile number";
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test($("email").value.trim())) return "your email";
     if ($("altName").value.trim().length < 2) return "alternate contact's name";
     const alt = digits($("altPhone").value);
     if (!/^[6-9]\d{9}$/.test(alt)) return "alternate contact's mobile";
