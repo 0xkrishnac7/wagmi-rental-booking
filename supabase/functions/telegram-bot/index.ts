@@ -1,12 +1,13 @@
 // Telegram team bot.
 //   POST (from Telegram, header X-Telegram-Bot-Api-Secret-Token)   → button taps: mark paid / cancel; "/id" tells the chat id
 //   POST ?setup=1    with header x-key (app_config.tg_cron_key)     → registers this URL as the bot's webhook
+//   POST ?testmail=1 with header x-key                              → sends a sample confirmation email to WAGMI's own Gmail
 //   POST ?reminders=1 with header x-key                              → reminds the group about unconfirmed payments (every 10 min)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { serverKey } from "../_shared/db.ts";
 import { safeEqual } from "../_shared/crypto.ts";
 import { bookingCaption, handleTgUpdate, mainKeyboard, sendReminder, tgApi } from "../_shared/telegram.ts";
-import { customerMailer } from "../_shared/mailer.ts";
+import { customerMailer, GMAIL_DEFAULT } from "../_shared/mailer.ts";
 
 // Sample booking for a test alert (?test=1). Its buttons work but change nothing in the database.
 const TEST_REF = "WG-TEST1";
@@ -31,9 +32,16 @@ Deno.serve(async (req) => {
   if (!token) return new Response("Telegram not set up", { status: 503 });
   const tg = tgApi(token);
   try {
-    if (url.searchParams.get("setup") || url.searchParams.get("reminders") || url.searchParams.get("test")) {
+    if (url.searchParams.get("setup") || url.searchParams.get("reminders") || url.searchParams.get("test") || url.searchParams.get("testmail")) {
       const key = await cfg("tg_cron_key");
       if (!key || !safeEqual(req.headers.get("x-key") ?? "", key)) return new Response("Forbidden", { status: 403 });
+      if (url.searchParams.get("testmail")) {
+        // Sends the sample "confirmed" email to WAGMI's own Gmail, to check the Gmail App Password works.
+        const m = customerMailer(env);
+        if (!m) return Response.json({ mail: "off: GMAIL_APP_PASSWORD not set" });
+        const to = env("GMAIL_USER") || GMAIL_DEFAULT;
+        return Response.json({ mail: await m({ ...sample(), status: "paid", email: to }, "confirmed"), to });
+      }
       if (url.searchParams.get("setup")) {
         const secret = await cfg("tg_webhook_secret");
         await tg.call("setWebhook", { url: SELF, secret_token: secret, allowed_updates: ["message", "callback_query"] });
