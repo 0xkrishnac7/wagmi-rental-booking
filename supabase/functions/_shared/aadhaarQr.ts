@@ -209,3 +209,15 @@ export function addressCheck(typedAddress: string, typedPin: string, aadhaar: Re
   const score = addressScore(typedAddress, aadhaar);
   return { pinMatch, score: Math.round(score * 100), match: pinMatch && score >= ADDRESS_MATCH_THRESHOLD };
 }
+
+/** Address proof (bill, rent agreement): text read from the document must show the typed pincode AND
+ *  at least 70% of the typed address words (same fuzzy word match as the Aadhaar check). */
+export function proofAddressCheck(typedAddress: string, typedPin: string, proofText: string) {
+  const pin = String(typedPin).trim();
+  const text = String(proofText ?? "");
+  const pinMatch = /^\d{6}$/.test(pin) && new RegExp(`(^|\\D)${pin.slice(0, 3)}\\s?-?\\s?${pin.slice(3)}(\\D|$)`).test(text);
+  const pool = addressTokens(text);
+  const words = [...new Set(addressTokens(typedAddress))];
+  const score = !words.length || !pool.length ? 0 : words.filter((w) => tokenMatches(w, pool)).length / words.length;
+  return { pinMatch, score: Math.round(score * 100), match: pinMatch && score >= ADDRESS_MATCH_THRESHOLD };
+}

@@ -156,7 +156,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
-  assertEquals(row.terms_version, "v6-2026-12-30"); assert(row.terms_accepted_at);
+  assertEquals(row.terms_version, "v7-2026-12-30"); assert(row.terms_accepted_at);
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
@@ -239,8 +239,12 @@ Deno.test("address check: different pincode needs address proof", async () => {
   const noProof = await post(d, await startBody({ pincode: "411048" }));
   assertEquals(noProof.status, 400); assert(noProof.body.error.includes("address proof"), noProof.body.error);
   assertEquals(db.rows.length, 0);
-  const withProof = await post(d, await startBody({ pincode: "411048", address_proof: fakeJpeg() }));
+  // Proof that doesn't show the typed pincode is refused
+  const wrongPin = await post(d, await startBody({ pincode: "411048", address_proof: fakeJpeg(), address_proof_text: "MSEDCL Bill B-402 Bellagio Bhintade Nagar Undri Pune 411060" }));
+  assertEquals(wrongPin.status, 400); assert(wrongPin.body.error.includes("pincode 411048"), wrongPin.body.error);
+  const withProof = await post(d, await startBody({ pincode: "411048", address_proof: fakeJpeg(), address_proof_text: "Electricity bill\nB-402, Bellagio, Bhintade Nagar, Undri, Pune 411048" }));
   assertEquals(withProof.status, 200, JSON.stringify(withProof.body));
+  assertEquals(db.rows[0].address_proof_match, true); assertEquals(db.rows[0].address_proof_score, 100);
   assertEquals(db.rows[0].id_address_match, false);
   assert(db.rows[0].address_proof_path);
 });
@@ -265,9 +269,20 @@ Deno.test("address mismatch makes the address proof compulsory", async () => {
   const no = await post(d, await startBody(diff));
   assertEquals(no.status, 400); assert(no.body.error.includes("address proof"), no.body.error);
   assertEquals(db.rows.length, 0);
-  const yes = await post(d, await startBody({ ...diff, address_proof: fakeJpeg() }));
+  // Proof without readable text, or showing another address, is refused
+  assertEquals((await post(d, await startBody({ ...diff, address_proof: fakeJpeg() }))).status, 400);
+  const otherAddr = await post(d, await startBody({ ...diff, address_proof: fakeJpeg(), address_proof_text: "Rent agreement: Flat 7, Kumar Palms, Wanowrie, Pune 411048" }));
+  assertEquals(otherAddr.status, 400); assert(otherAddr.body.error.includes("doesn't match"), otherAddr.body.error);
+  assertEquals(db.rows.length, 0);
+  // OCR-style text from a phone photo: line breaks, odd spacing, a typo
+  const yes = await post(d, await startBody({ ...diff, address_proof: fakeJpeg(),
+    address_proof_text: "MAHARASHTRA STATE ELECTRICITY\nName: ROHAN PATIL\nFLAT NO 12, MARVEL BOUNTI\nKONDHWA ANNEX, PUNE - 411 048\nAmount due 1,230" }));
   assertEquals(yes.status, 200, JSON.stringify(yes.body));
   assertEquals(db.rows[0].id_address_match, false); assertEquals(db.rows[0].id_pincode_match, false);
+  assertEquals(db.rows[0].address_proof_match, true); assert(db.rows[0].address_proof_text.includes("MARVEL"));
+  // Page pre-check of the proof text
+  const pc = await post(d, { action: "check_proof", ...diff, text: "Flat 7, Kumar Palms, Wanowrie, Pune 411048" });
+  assertEquals(pc.body.match, false); assertEquals(pc.body.pin_match, true);
   // Page pre-check
   const chk = await post(d, { action: "check_address", qr: await makeQr(adult, privateKey), ...diff });
   assertEquals(chk.body.proof_required, true);

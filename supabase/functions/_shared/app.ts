@@ -10,12 +10,12 @@ import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, HANDOVER_WINDOW
 import type { GamePick } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
 import { ageFrom, Env, Razorpay } from "./providers.ts";
-import { addressCheck, formatQrAddress, parseSecureQr, phoneMatches, QrError, verifyUidaiSignature } from "./aadhaarQr.ts";
+import { addressCheck, proofAddressCheck, formatQrAddress, parseSecureQr, phoneMatches, QrError, verifyUidaiSignature } from "./aadhaarQr.ts";
 import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
 /** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
-export const TERMS_VERSION = "v6-2026-12-30";
+export const TERMS_VERSION = "v7-2026-12-30";
 
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
 
@@ -52,6 +52,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       case "plans":          return reply(await plansAction(deps));
       case "start":          return reply(await startAction(body, deps));
       case "check_address":  return reply(await checkAddressAction(body, deps));
+      case "check_proof":    return reply(checkProofAction(body));
       case "status":         return reply(publicView(await load(body, deps.db)));
       case "create_order":   return reply(await createOrderAction(body, deps));
       case "upi_start":      return reply(await upiStartAction(body, deps));
@@ -137,6 +138,14 @@ async function startAction(b: any, deps: Deps) {
   if (!addr.match && !addressProof) {
     throw new UserError("Your address doesn't match your Aadhaar, so an address proof (utility bill or rent agreement) is needed. Add it and try again.");
   }
+  // ---- Address proof must itself show the typed address (pincode + 70% of the words) ----
+  const proofText = String(b.address_proof_text ?? "").slice(0, 20000);
+  const proof = !addr.match ? proofAddressCheck(address, pincode, proofText) : null;
+  if (proof && !proof.match) {
+    throw new UserError(!proof.pinMatch
+      ? `We couldn't find your pincode ${pincode} on the address proof. Upload a clear photo or PDF of a proof showing this address.`
+      : "The address on your proof doesn't match the address you typed. Upload a clear photo or PDF of a proof showing this address.");
+  }
 
   await assertAvailable(db, s, start.toISOString(), end.toISOString());
 
@@ -156,6 +165,8 @@ async function startAction(b: any, deps: Deps) {
     handover: q.handover, delivery_fee_inr: q.delivery, extra_games_note: gamesNote || null,
     selfie_path: `${ref}/photo.jpg`, address_proof_path: addressProof ? `${ref}/address-proof.jpg` : null,
     aadhaar_front_path: `${ref}/aadhaar-1.jpg`, aadhaar_back_path: aadhaarDocs[1] ? `${ref}/aadhaar-2.jpg` : null,
+    address_proof_text: proof ? proofText.slice(0, 4000) : null,
+    address_proof_score: proof ? proof.score : null, address_proof_match: proof ? proof.match : null,
     declared_at: now.toISOString(), terms_version: TERMS_VERSION, terms_accepted_at: now.toISOString(),
     kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
     id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
@@ -190,6 +201,12 @@ export async function checkAadhaarQr(digits: string, phone: string, typedName: s
     signer, phoneMatch: await phoneMatches(qr, phone), nameMatch: namesMatch(typedName, qr.name),
     rawAddress: qr.address,
   };
+}
+
+/** Lets the page check the text read from an address proof against the typed address before submitting. */
+function checkProofAction(b: any) {
+  const r = proofAddressCheck(String(b.address ?? ""), String(b.pincode ?? ""), String(b.text ?? "").slice(0, 20000));
+  return { match: r.match, pin_match: r.pinMatch, score: r.score };
 }
 
 /** Lets the page know, before submitting, whether the address proof is compulsory. */

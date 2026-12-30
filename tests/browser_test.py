@@ -34,7 +34,8 @@ with sync_playwright() as p:
     fill_form(pg, "2027-01-20T11:00")
     pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/qr_forged.png"])
     pg.wait_for_selector("#qrState.ok", timeout=30000)
-    pg.set_input_files("#proofFile", "/tmp/aadhaar_front.jpg"); pg.wait_for_selector("#proofState img", timeout=15000)
+    pg.set_input_files("#proofFile", "/tmp/qrt/bill_bellagio.jpg"); pg.wait_for_selector("#proofState img", timeout=15000)
+    pg.wait_for_selector("#proofNeed.ok", timeout=120000)   # proof shows the typed address
     pg.click("#go")
     pg.wait_for_selector("#msg .notice.error", timeout=15000)
     err = pg.text_content("#msg")
@@ -111,6 +112,23 @@ with sync_playwright() as p:
         assert "address proof" in pg.text_content("#goHint"), pg.text_content("#goHint")
         assert pg.is_disabled("#go")
         pg.screenshot(path=f"{OUT}/{name}-3-address-mismatch.png", full_page=True)
+        if name == "desktop":
+            # Address proof must show the typed address: wrong one refused, photo + PDF with the right one accepted
+            def proof(path):
+                pg.set_input_files("#proofFile", path)
+                pg.wait_for_timeout(500)
+                pg.wait_for_function("(() => { const t = document.querySelector('#proofNeed').textContent; return /matches|match:|not clear/i.test(t) && !t.includes('Reading'); })()", timeout=120000)
+                return pg.text_content("#proofNeed")
+            t = proof("/tmp/qrt/bill_other.jpg"); print("proof other:", t[:70]); assert "match" in t.lower() or "not clear" in t.lower(), t
+            assert pg.is_disabled("#go")
+            t = proof("/tmp/qrt/bill_match.jpg"); print("proof photo:", t[:70]); assert "matches" in t, t
+            t = proof("/tmp/qrt/bill_match.pdf"); print("proof pdf:", t[:70]); assert "matches" in t, t
+            assert not pg.is_disabled("#go") or "Still needed" in pg.text_content("#goHint")
+            pg.fill("#address", "Flat 99, Some Other Place, Pune")   # typed address changes: proof re-checked
+            pg.wait_for_timeout(2500)
+            assert "matches" not in pg.text_content("#proofNeed"), pg.text_content("#proofNeed")
+            pg.fill("#address", "Flat 12, Marvel Bounty, Kondhwa Annex, Pune"); pg.wait_for_timeout(2500)
+            pg.set_input_files("#proofFile", [])
         pg.fill("#address", "B-402, Bellagio, Bhintade Nagar, Undri, Pune"); pg.fill("#pincode", "411060")
         pg.wait_for_selector("#proofNeed.ok", timeout=10000)
         assert pg.text_content("#tTotal") == "₹6,600", pg.text_content("#tTotal")

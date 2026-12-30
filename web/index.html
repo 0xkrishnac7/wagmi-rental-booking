@@ -362,7 +362,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", win: { from: 660, to: 840, label: "11 AM to 2 PM" }, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "" };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", win: { from: 660, to: 840, label: "11 AM to 2 PM" }, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "", proofText: "", proofCheck: null };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -599,6 +599,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   function scheduleAddressCheck() {
     const address = $("address").value.trim(), pincode = $("pincode").value.trim();
     const key = state.qr && address.length >= 10 && /^[1-9]\d{5}$/.test(pincode) ? `${state.qr.length}|${state.qr.slice(-12)}|${address}|${pincode}` : "";
+    scheduleProofCheck();
     if (key === state.addrKey) return;
     state.addrKey = key; state.proofRequired = null;
     showProofNeed();
@@ -614,12 +615,70 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       showProofNeed(); refresh();
     }, 600);
   }
+  // ---------- address proof: read its text (PDF text, or OCR for photos) and match it to the typed address ----------
+  let ocrReady = null, proofSeq = 0, proofTimer = null;
+  function loadOcr() {
+    if (!ocrReady) ocrReady = new Promise((ok, no) => {
+      const s = document.createElement("script"); s.src = "vendor/tesseract/tesseract.min.js";
+      s.onload = async () => {
+        try {
+          const base = new URL("vendor/tesseract/", location.href).href;
+          ok(await Tesseract.createWorker("eng", 1, { workerPath: base + "worker.min.js", corePath: base, langPath: base + "lang", gzip: true, workerBlobURL: false }));
+        } catch (e) { ocrReady = null; no(new Error("Couldn't load the text reader. Check your internet and try again.")); }
+      };
+      s.onerror = () => { ocrReady = null; no(new Error("Couldn't load the text reader. Check your internet and try again.")); };
+      document.head.appendChild(s);
+    });
+    return ocrReady;
+  }
+  async function pdfText(file) {
+    const pdfjs = await loadPdfjs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    let t = "";
+    for (let n = 1; n <= Math.min(doc.numPages, 3); n++) t += (await (await doc.getPage(n)).getTextContent()).items.map((i) => i.str).join(" ") + "\n";
+    return t;
+  }
+  async function readProof(file, src) {
+    const seq = ++proofSeq;
+    state.proofText = ""; state.proofCheck = "busy"; showProofNeed(); refresh();
+    let text = "";
+    try {
+      if (isPdf(file)) text = await pdfText(file).catch(() => "");
+      if (text.replace(/\s/g, "").length < 20) {   // photo, or a scanned PDF: read the text from the picture
+        const w = await loadOcr();
+        text = (await w.recognize(await shrink(src, 2400, 0.92))).data.text || "";
+      }
+    } catch { text = ""; }
+    if (seq !== proofSeq) return;
+    state.proofText = text;
+    await checkProof();
+  }
+  async function checkProof() {
+    if (!state.proof) return;
+    const seq = ++proofSeq;
+    state.proofCheck = "busy"; showProofNeed(); refresh();
+    let r = { match: false, pin_match: false };
+    try { r = await call("check_proof", { address: $("address").value, pincode: $("pincode").value.trim(), text: state.proofText }); } catch {}
+    if (seq !== proofSeq) return;
+    state.proofCheck = r; showProofNeed(); refresh();
+  }
+  function scheduleProofCheck() {
+    if (!state.proof || !state.proofText) return;
+    clearTimeout(proofTimer); proofTimer = setTimeout(checkProof, 700);
+  }
+
   function showProofNeed() {
     const el = $("proofNeed"), tag = $("proofTag");
     if (state.proofRequired === true) {
       tag.textContent = "(required)";
       el.className = "qrstate bad";
-      el.textContent = state.proof ? "✓ Added. Your address doesn't match your Aadhaar, so we need this." : "Required: the address you typed doesn't match your Aadhaar (pincode and address must match). Add a utility bill or rent agreement for your current address.";
+      const pc = state.proofCheck, pin = $("pincode").value.trim();
+      if (!state.proof) el.textContent = "Required: the address you typed doesn't match your Aadhaar (pincode and address must match). Add a utility bill or rent agreement for your current address.";
+      else if (pc === "busy" || pc == null) { el.className = "qrstate"; el.innerHTML = '<span class="spin" aria-hidden="true"></span>Reading the address on your proof…'; }
+      else if (pc.match) { el.className = "qrstate ok"; el.textContent = "✓ The address on your proof matches the address you typed."; }
+      else el.innerHTML = pc.pin_match
+        ? "<b>Address doesn't match:</b> the address on your proof isn't the same as the address you typed. Check what you typed, or upload a clearer photo or PDF of a proof showing this address."
+        : `<b>Photo not clear or wrong address:</b> we couldn't find pincode ${esc(pin)} on your proof. Upload a clear photo or PDF of a bill or rent agreement showing this address.`;
     } else if (state.proofRequired === false) {
       tag.textContent = "(not needed)";
       el.className = "qrstate ok";
@@ -650,6 +709,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!state.selfie) return "a photo of you";
     if (state.proofRequired === null && state.addrKey) return "address check (a moment)";
     if (state.proofRequired && !state.proof) return "address proof (your address doesn't match your Aadhaar)";
+    if (state.proofRequired && (state.proofCheck === "busy" || state.proofCheck == null)) return "address proof check (a moment)";
+    if (state.proofRequired && !state.proofCheck.match) return "an address proof showing the address you typed";
     if (!$("consent").checked) return "the declaration tick";
     if (!$("terms").checked) return "the Terms & Conditions tick";
     return "";
@@ -782,7 +843,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           handover: state.ho,
           alt_name: $("altName").value, alt_phone: $("altPhone").value,
           address: $("address").value, pincode: $("pincode").value,
-          selfie: state.selfie, address_proof: state.proof,
+          selfie: state.selfie, address_proof: state.proof, address_proof_text: state.proofText || "",
           aadhaar_docs: state.aDocs.flatMap((d) => d.images).slice(0, 2),
         });
         remember(r.id, r.token);
@@ -1038,6 +1099,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         }
         state[key] = await shrink(src);
         $(box).innerHTML = `<div class="thumb"><img src="${state[key]}" alt="">✓ ${label} added</div>`;
+        if (key === "proof") readProof(f, src);
       } catch (err) { state[key] = null; $(box).innerHTML = `<div class="qrstate bad">${esc(err.message)}</div>`; }
       showProofNeed(); refresh();
     }));

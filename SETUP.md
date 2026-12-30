@@ -42,7 +42,7 @@ Do everything in **test mode** first. No real money moves until step 7.
    Pick a strong database password and save it in your password manager.
    *Do not use the BYOB project.*
 2. Open **SQL Editor** → **New query**. Paste everything from
-   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql`, `004_form_fields.sql`, `005_aadhaar_photos.sql`, `006_address_check.sql`, `007_games.sql`, `008_terms.sql` and `009_upi_payment.sql`.
+   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql`, `004_form_fields.sql`, `005_aadhaar_photos.sql`, `006_address_check.sql`, `007_games.sql`, `008_terms.sql`, `009_upi_payment.sql` and `010_address_proof_check.sql`.
 3. Note your **project ref**: the 20 letters in the address, e.g. `https://supabase.com/dashboard/project/abcdefghijklmnopqrst`.
 
 ### 2. Razorpay test keys
