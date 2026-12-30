@@ -57,8 +57,8 @@ Supabase → your project → **Edge Functions → Secrets → Add new secret**.
 | `RAZORPAY_KEY_ID` | Razorpay Key Id (starts `rzp_test_`) |
 | `RAZORPAY_KEY_SECRET` | Razorpay Key Secret |
 | `RAZORPAY_WEBHOOK_SECRET` | any long random password you make up (used again in step 5) |
-| `SITE_URL` | `https://0xkrishnac7.github.io/wagmi-rental-booking/` |
-| `ALLOWED_ORIGIN` | `https://0xkrishnac7.github.io` |
+| `SITE_URL` | `https://gamingrental.wagmitribe.xyz/` |
+| `ALLOWED_ORIGIN` | `https://0xkrishnac7.github.io,https://gamingrental.wagmitribe.xyz,https://gamingrentals.wagmitribe.xyz` (comma-separated list of site addresses) |
 
 ### 4. GitHub: publish the page and the API
 1. github.com → **New repository** → name `wagmi-rental-booking`, Public, no README → Create.
@@ -68,7 +68,9 @@ Supabase → your project → **Edge Functions → Secrets → Add new secret**.
    - **Secrets** tab → New: `SUPABASE_ACCESS_TOKEN` (supabase.com → your avatar → **Access Tokens → Generate**).
    - **Variables** tab → New: `SUPABASE_PROJECT_REF` = the 20 letters from step 1.
 5. Repo → **Actions → deploy → Run workflow**. Green tick = live at
-   `https://0xkrishnac7.github.io/wagmi-rental-booking/`.
+   `https://0xkrishnac7.github.io/wagmi-rental-booking/`, which now forwards to the custom domain
+   **https://gamingrental.wagmitribe.xyz** (Hostinger DNS: CNAME `gamingrental` → `0xkrishnac7.github.io`;
+   GitHub → Settings → Pages → Custom domain).
 
 ### 5. Razorpay webhook (backup if a customer closes the page right after paying)
 Razorpay (Test mode) → **Account & Settings → Webhooks → Add New Webhook**:
