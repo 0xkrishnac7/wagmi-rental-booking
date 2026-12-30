@@ -36,6 +36,12 @@ with sync_playwright() as p:
     pg.wait_for_selector("#qrState.ok", timeout=30000)
     pg.set_input_files("#proofFile", "/tmp/qrt/bill_bellagio.jpg"); pg.wait_for_selector("#proofState img", timeout=15000)
     pg.wait_for_selector("#proofNeed.ok", timeout=120000)   # proof shows the typed address
+    # Regression: the proof must not be re-checked over and over (that kept the Pay button blocked)
+    checks = []
+    pg.on("request", lambda r: checks.append(1) if r.method == "POST" and '"check_proof"' in (r.post_data or "") else None)
+    pg.wait_for_timeout(6000)
+    assert len(checks) <= 1, f"proof re-checked {len(checks)} times in 6 s"
+    assert pg.is_enabled("#go")
     pg.click("#go")
     pg.wait_for_selector("#msg .notice.error", timeout=15000)
     err = pg.text_content("#msg")

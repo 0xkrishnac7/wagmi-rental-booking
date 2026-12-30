@@ -677,8 +677,12 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     state.proofText = text;
     await checkProof();
   }
+  // The proof is checked once per (file text, address, pincode); refresh() calls scheduleProofCheck often,
+  // so without this key it would re-check every second and keep the Pay button blocked while "checking".
+  const proofKey = () => `${state.proofText.length}|${state.proofText.slice(0, 40)}|${$("address").value.trim()}|${$("pincode").value.trim()}`;
   async function checkProof() {
     if (!state.proof) return;
+    state.proofKeyDone = proofKey();
     const seq = ++proofSeq;
     state.proofCheck = "busy"; showProofNeed(); refresh();
     let r = { match: false, pin_match: false };
@@ -688,6 +692,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   }
   function scheduleProofCheck() {
     if (!state.proof || !state.proofText) return;
+    if (proofKey() === state.proofKeyDone && state.proofCheck !== null) return;   // nothing changed since the last check
     clearTimeout(proofTimer); proofTimer = setTimeout(checkProof, 700);
   }
 
