@@ -264,7 +264,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
             </div>
             <ul class="where">
               <li>Aadhaar card or PVC card: a photo of the front and one of the back (the QR is on the back)</li>
-              <li>e-Aadhaar: upload the PDF from UIDAI as it is</li>
+              <li>e-Aadhaar: upload the PDF file from UIDAI as it is, not a photo or screenshot of it. On iPhone, tap Choose files → <b>Choose File</b> to pick it from Files.</li>
             </ul>
             <div class="qrstate" id="qrState" aria-live="polite"></div>
           </div>
@@ -858,11 +858,41 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   /** Finds the Aadhaar secure QR (one very long number) in a picture. Uses the full-size original. */
   async function findAadhaarQr(file) {
     const Z = await loadZxing();
-    const results = await Z.readBarcodes(file, { formats: ["QRCode"], tryHarder: true, maxNumberOfSymbols: 4 });
-    const nums = results.map((r) => (r.text || "").trim()).filter((t) => /^\d{500,}$/.test(t)).sort((x, y) => y.length - x.length);
-    if (nums.length) return { qr: nums[0] };
-    if (results.some((r) => /<\?xml|PrintLetterBarcodeData/i.test(r.text || ""))) return { old: true };
-    return {};
+    const pick = (results) => {
+      const nums = results.map((r) => (r.text || "").trim()).filter((t) => /^\d{500,}$/.test(t)).sort((x, y) => y.length - x.length);
+      if (nums.length) return { qr: nums[0] };
+      if (results.some((r) => /<\?xml|PrintLetterBarcodeData/i.test(r.text || ""))) return { old: true };
+      return null;
+    };
+    const opts = { formats: ["QRCode"], tryHarder: true, maxNumberOfSymbols: 4 };
+    const first = pick(await Z.readBarcodes(file, opts).catch(() => []));
+    if (first) return first;
+    // Small QR on a full page (e.g. a WhatsApp-shrunk photo of the e-Aadhaar): zoom into parts of
+    // the page and try again with different contrast methods.
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
+    if (!bmp) return {};
+    const W = bmp.width, H = bmp.height, c = document.createElement("canvas"), ctx = c.getContext("2d", { willReadFrequently: true });
+    const tiles = [[0, 0, 1, 1]];
+    for (const n of [2, 3]) {
+      const tw = 1 / n * 1.5, th = 1 / n * 1.5;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+        tiles.push([Math.min(i / n, 1 - tw), Math.min(j / n, 1 - th), Math.min(tw, 1), Math.min(th, 1)]);
+    }
+    for (const [x, y, w, h] of tiles) {
+      const sw = Math.round(w * W), sh = Math.round(h * H);
+      const k = Math.min(4, Math.max(1, 2400 / Math.max(sw, sh)));
+      c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(bmp, Math.round(x * W), Math.round(y * H), sw, sh, 0, 0, c.width, c.height);
+      const img = ctx.getImageData(0, 0, c.width, c.height);
+      for (const binarizer of ["LocalAverage", "GlobalHistogram"]) {
+        const r = pick(await Z.readBarcodes(img, { ...opts, binarizer }).catch(() => []));
+        if (r) return r;
+      }
+    }
+    // A whole page in a small picture (WhatsApp-forwarded photo, screenshot): the QR's dots are too small to read.
+    return Math.max(W, H) < 2200 ? { lowres: true } : {};
   }
   // ---------- Aadhaar: one field, up to 2 files (PDF, PNG, JPEG) ----------
   const MAX_AADHAAR_FILES = 2;
@@ -881,7 +911,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     const pages = [];
     for (let n = 1; n <= Math.min(doc.numPages, MAX_AADHAAR_FILES); n++) {
       const page = await doc.getPage(n);
-      const vp = page.getViewport({ scale: 3 });
+      const vp = page.getViewport({ scale: 4 });
       const c = document.createElement("canvas");
       c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
       const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
@@ -901,6 +931,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (state.aDocs.some((d) => d.busy)) qrSay('<span class="spin" aria-hidden="true"></span>Reading the QR code…');
     else if (state.qr) qrSay("✓ QR code read. We check it's genuine when you continue.", "ok");
     else if (state.aDocs.some((d) => d.old)) qrSay("This Aadhaar has an old-style QR without UIDAI's signature. Download a fresh e-Aadhaar PDF from myaadhaar.uidai.gov.in and upload it.", "bad");
+    else if (state.aDocs.some((d) => d.lowres)) qrSay("We couldn't read the QR code: this picture is too small or compressed (for example a photo forwarded on WhatsApp, or a screenshot). Upload the <b>e-Aadhaar PDF</b> file itself (on iPhone: Choose files → <b>Choose File</b>, then pick the PDF from Files), or take a close-up photo of just the QR code.", "bad");
     else if (state.aDocs.length) qrSay("We couldn't read the QR code. Upload a sharper photo of the back (card flat, good light, no glare, whole QR in the photo) or the e-Aadhaar PDF.", "bad");
     else qrSay("");
     refresh();
@@ -937,7 +968,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         doc.images.push(await shrink(src, 1800, 0.85));
         if (!doc.qr) {
           const r = await findAadhaarQr(src).catch(() => ({}));
-          if (r.qr) doc.qr = r.qr; else if (r.old) doc.old = true;
+          if (r.qr) doc.qr = r.qr; else if (r.old) doc.old = true; else if (r.lowres && !isPdf(file)) doc.lowres = true;
         }
       }
     } catch (e) {
