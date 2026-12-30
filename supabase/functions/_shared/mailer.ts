@@ -30,7 +30,8 @@ export function when(iso: string): string {
   return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 }
 
-interface Mail { subject: string; text: string; html: string }
+export interface Attachment { filename: string; contentType: string; data: Uint8Array }
+export interface Mail { subject: string; text: string; html: string; replyTo?: string; attachments?: Attachment[] }
 
 export function bookingEmail(b: Row, kind: MailKind): Mail {
   const first = String(b.id_name || b.customer_name || "").trim().split(/\s+/)[0] || "there";
@@ -115,23 +116,42 @@ export interface SmtpConn { write(p: Uint8Array): Promise<number>; read(p: Uint8
 export type Connect = (host: string, port: number) => Promise<SmtpConn>;
 const denoConnect: Connect = (hostname, port) => Deno.connectTls({ hostname, port });
 
-const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
-const b64Lines = (s: string) => b64(s).replace(/.{1,76}/g, "$&\r\n");
+const b64Bytes = (u: Uint8Array) => { let bin = ""; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(bin); };
+const b64 = (s: string) => b64Bytes(new TextEncoder().encode(s));
+const lines76 = (s: string) => s.replace(/.{1,76}/g, "$&\r\n");
+const b64Lines = (s: string) => lines76(b64(s));
 const hdr = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
 const clean = (s: string) => String(s).replace(/[\r\n<>]/g, "").trim();
 
 export function buildMessage(from: string, fromName: string, to: string, m: Mail, now = new Date()): string {
   const boundary = "wagmi-" + crypto.randomUUID();
-  return [
+  const mixed = m.attachments?.length ? "wagmi-mix-" + crypto.randomUUID() : null;
+  const head = [
     `From: ${hdr(fromName)} <${clean(from)}>`,
     `To: <${clean(to)}>`,
-    `Reply-To: <${clean(from)}>`,
+    `Reply-To: <${clean(m.replyTo || from)}>`,
     `Subject: ${hdr(m.subject)}`,
     `Date: ${now.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: <${crypto.randomUUID()}@wagmitribe.xyz>`,
     `MIME-Version: 1.0`,
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    ``,
+  ];
+  const body = alternative(boundary, m);
+  if (!mixed) return [...head, `Content-Type: multipart/alternative; boundary="${boundary}"`, ``, ...body].join("\r\n");
+  return [
+    ...head, `Content-Type: multipart/mixed; boundary="${mixed}"`, ``,
+    `--${mixed}`, `Content-Type: multipart/alternative; boundary="${boundary}"`, ``, ...body,
+    ...m.attachments!.flatMap((a) => [
+      `--${mixed}`,
+      `Content-Type: ${clean(a.contentType)}; name="${clean(a.filename).replace(/"/g, "")}"`,
+      `Content-Disposition: attachment; filename="${clean(a.filename).replace(/"/g, "")}"`,
+      `Content-Transfer-Encoding: base64`, ``, lines76(b64Bytes(a.data)),
+    ]),
+    `--${mixed}--`, ``,
+  ].join("\r\n");
+}
+
+function alternative(boundary: string, m: Mail): string[] {
+  return [
     `--${boundary}`,
     `Content-Type: text/plain; charset=UTF-8`,
     `Content-Transfer-Encoding: base64`,
@@ -144,7 +164,7 @@ export function buildMessage(from: string, fromName: string, to: string, m: Mail
     b64Lines(m.html),
     `--${boundary}--`,
     ``,
-  ].join("\r\n");
+  ];
 }
 
 export async function smtpSend(opts: { user: string; pass: string; to: string; fromName: string; mail: Mail }, connect: Connect = denoConnect) {
@@ -181,6 +201,54 @@ export async function smtpSend(opts: { user: string; pass: string; to: string; f
   } finally {
     try { conn.close(); } catch { /* already closed */ }
   }
+}
+
+// ---------- the team's copy of each new booking ----------
+
+export function teamBookingEmail(b: Row, shot?: Attachment | null): Mail {
+  const plan = getPlan(b.plan_id)?.label ?? String(b.plan_id ?? "");
+  const name = String(b.id_name || b.customer_name || "");
+  const handover: Record<string, string> = { self: "Self pick-up and drop", deliver: "We deliver, they drop", collect: "They pick up, we collect", both: "Delivery + collection" };
+  const p = String(b.phone ?? "").replace(/\D/g, "").slice(-10);
+  const rows: [string, string][] = [
+    ["Booking code", b.ref], ["Plan", plan], ["Starts", when(b.start_at)], ["Return by", when(b.end_at)],
+    ["Handover", handover[b.handover ?? "self"] ?? String(b.handover)],
+    ["Name", name], ["Phone", p ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : "-"], ["Email", String(b.email ?? "-")],
+    ["Address", `${b.address ?? ""} ${b.pincode ?? ""}`.trim() || "-"],
+    ["Aadhaar", b.id_name_match === false ? "Verified, but the name differs from the one typed" : "Verified"],
+    ["Address check", b.id_address_match ? "Matches Aadhaar" : b.address_proof_match ? `Address proof matches (${b.address_proof_score ?? "?"}%)` : "Check the address proof"],
+    ["Games", String(b.extra_games_note || "-")],
+    ["Extra controllers", String(b.extra_controllers ?? 0)],
+    ["Total", `${inr(b.total_inr)} (includes ${inr(b.deposit_inr)} deposit)`],
+  ];
+  const subject = `New PS5 booking ${b.ref} · ${inr(b.total_inr)} · ${name || "customer"}: confirm payment`;
+  const lead = `A new PS5 rental booking came in. Check the ${inr(b.total_inr)} payment in PhonePe Business${shot ? " (screenshot attached)" : ""}, then tap ✅ Mark paid in the Telegram group. That sends the customer their confirmation.`;
+  const text = [lead, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", "Reply to this email to write to the customer."].join("\n");
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#1b1111;font-size:14px;line-height:1.5">
+<p style="margin:0 0 12px">${esc(lead)}</p>
+<table cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+${rows.map(([k, v]) => `<tr><td style="padding:5px 14px 5px 0;color:#6b5a5a;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:5px 0;${k === "Booking code" || k === "Total" ? "font-weight:bold" : ""}">${esc(v)}</td></tr>`).join("\n")}
+</table>
+<p style="margin:14px 0 0;color:#6b5a5a">Reply to this email to write to the customer.</p></body></html>`;
+  const okReply = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(String(b.email ?? ""));
+  return { subject, text, html, replyTo: okReply ? String(b.email) : undefined, attachments: shot ? [shot] : undefined };
+}
+
+/** Emails the team (TEAM_EMAIL, default WAGMI's Gmail) each new booking with the payment screenshot. */
+export function teamMailer(env: Env, connect?: Connect): ((row: Row, shot?: Attachment | null) => Promise<MailResult>) | undefined {
+  const pass = (env("GMAIL_APP_PASSWORD") ?? "").replace(/\s+/g, "");
+  if (!pass) return undefined;
+  const user = env("GMAIL_USER") || GMAIL_DEFAULT;
+  const to = env("TEAM_EMAIL") || user;
+  return async (row, shot) => {
+    try {
+      await smtpSend({ user, pass, to, fromName: "WAGMI Rental Bookings", mail: teamBookingEmail(row, shot) }, connect);
+      return "sent";
+    } catch (e) {
+      console.error("team mail", row.ref, (e as Error).message);
+      return "failed";
+    }
+  };
 }
 
 /** The customer mailer, or undefined if the Gmail App Password isn't set yet. */

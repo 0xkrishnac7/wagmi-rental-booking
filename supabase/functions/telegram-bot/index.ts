@@ -8,7 +8,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { serverKey } from "../_shared/db.ts";
 import { safeEqual } from "../_shared/crypto.ts";
 import { bookingCaption, handleTgUpdate, mainKeyboard, sendReminder, sendReturnNudge, tgApi } from "../_shared/telegram.ts";
-import { customerMailer, GMAIL_DEFAULT } from "../_shared/mailer.ts";
+import { customerMailer, GMAIL_DEFAULT, teamMailer } from "../_shared/mailer.ts";
 import { reminderAt, waSender } from "../_shared/whatsapp.ts";
 
 // Sample booking for a test alert (?test=1). Its buttons work but change nothing in the database.
@@ -42,7 +42,10 @@ Deno.serve(async (req) => {
         const m = customerMailer(env);
         if (!m) return Response.json({ mail: "off: GMAIL_APP_PASSWORD not set" });
         const to = env("GMAIL_USER") || GMAIL_DEFAULT;
-        return Response.json({ mail: await m({ ...sample(), status: "paid", email: to }, "confirmed"), to });
+        const team = teamMailer(env);
+        const tiny = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+        const teamRes = team ? await team({ ...sample(), email: "test.customer@example.com" }, { filename: `${TEST_REF}-payment.png`, contentType: "image/png", data: tiny }) : "off";
+        return Response.json({ mail: await m({ ...sample(), status: "paid", email: to }, "confirmed"), team: teamRes, to });
       }
       if (url.searchParams.get("setup")) {
         const secret = await cfg("tg_webhook_secret");

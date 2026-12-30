@@ -170,6 +170,8 @@ The site emails customers from WAGMI's Gmail:
 - **Booking cancelled**: when someone taps **Cancel** in Telegram.
 
 The Telegram message then says "📧 Email sent to …" (or "use WhatsApp" if there was no email or it failed).
+The team also gets an email for every new booking (all details + the payment screenshot attached) at
+wagmigaminglounge@gmail.com, or at the address in the secret `TEAM_EMAIL` if you set one. Replying to it writes to the customer.
 Sent emails appear in the Gmail account's **Sent** folder, and customer replies land in its inbox.
 
 Setup (once): turn on 2-Step Verification for wagmigaminglounge@gmail.com, create an **App password**

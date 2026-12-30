@@ -109,3 +109,19 @@ Deno.test("Telegram: Mark paid emails the customer and tells the team", async ()
   await handleTgUpdate({ callback_query: { id: "q", data: "C:WG-AB12C", from: { first_name: "K" }, message: { message_id: 6, chat: { id: -1 } } } }, { tg, chatId: "-1", store, mail: noMail });
   assert(calls.some((c) => String(c.b.text ?? "").includes("No email on this booking")));
 });
+
+Deno.test("team email: all details, payment screenshot attached, reply goes to the customer", async () => {
+  const { teamMailer, teamBookingEmail } = await import("../supabase/functions/_shared/mailer.ts");
+  const shot = { filename: "WG-AB12C-payment.jpg", contentType: "image/jpeg", data: new Uint8Array(200_000).fill(7) };
+  const m = teamBookingEmail({ ...booking, id_address_match: false, address_proof_match: true, address_proof_score: 86 }, shot);
+  assert(m.subject.includes("WG-AB12C") && m.subject.includes("₹6,900") && m.subject.includes("Rohan"));
+  for (const s of ["1 Week", "Delivery + collection", "+91 98220 12345", "rohan@example.com", "B-402, Bellagio", "Address proof matches (86%)", "Tekken 8", "Mark paid", "screenshot attached"]) assert(m.text.includes(s), s);
+  assertEquals(m.replyTo, "rohan@example.com");
+  const raw = buildMessage("wagmigaminglounge@gmail.com", "WAGMI Rental Bookings", "wagmigaminglounge@gmail.com", m);
+  assert(raw.includes("Content-Type: multipart/mixed") && raw.includes('filename="WG-AB12C-payment.jpg"') && raw.includes("Reply-To: <rohan@example.com>"));
+  const g = fakeGmail();
+  assertEquals(await teamMailer(env("pw"), g.connect)!(booking, shot), "sent");
+  assertEquals(g.sent[3], "RCPT TO:<wagmigaminglounge@gmail.com>");
+  const tm = teamMailer((k) => ({ GMAIL_APP_PASSWORD: "pw", TEAM_EMAIL: "krishna@example.com" } as Record<string, string>)[k], fakeGmail().connect);
+  assert(tm);
+});
