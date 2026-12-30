@@ -7,5 +7,5 @@ select cron.schedule('ig-bot-poll', '*/2 * * * *', $$
     url := 'https://ipintcyoncyxthwvhrwi.supabase.co/functions/v1/ig-bot?poll=1',
     headers := jsonb_build_object('content-type', 'application/json',
                                   'x-bot-key', (select value from public.ig_bot_config where key = 'cron_key')),
-    body := '{}'::jsonb)
+    body := '{}'::jsonb, timeout_milliseconds := 30000)
 $$);
