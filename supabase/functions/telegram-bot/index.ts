@@ -5,7 +5,18 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { serverKey } from "../_shared/db.ts";
 import { safeEqual } from "../_shared/crypto.ts";
-import { handleTgUpdate, sendReminder, tgApi } from "../_shared/telegram.ts";
+import { bookingCaption, handleTgUpdate, mainKeyboard, sendReminder, tgApi } from "../_shared/telegram.ts";
+
+// Sample booking for a test alert (?test=1). Its buttons work but change nothing in the database.
+const TEST_REF = "WG-TEST1";
+const sample = () => ({
+  ref: TEST_REF, status: "payment_submitted", plan_id: "1w", handover: "both",
+  start_at: new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 11) + "05:30:00Z",
+  end_at: new Date(Date.now() + 9 * 86400_000).toISOString().slice(0, 11) + "05:30:00Z",
+  id_name: "Test Customer", customer_name: "Test Customer", phone: "9272399298", id_name_match: true, id_address_match: true,
+  address: "B-402, Bellagio, Bhintade Nagar, Undri, Pune", pincode: "411060",
+  extra_games_note: "GTA VI (free), Tekken 8 (+₹300)", extra_controllers: 1, total_inr: 6900, deposit_inr: 2000,
+});
 
 const env = (k: string) => Deno.env.get(k);
 const SELF = "https://ipintcyoncyxthwvhrwi.supabase.co/functions/v1/telegram-bot";
@@ -19,7 +30,7 @@ Deno.serve(async (req) => {
   if (!token) return new Response("Telegram not set up", { status: 503 });
   const tg = tgApi(token);
   try {
-    if (url.searchParams.get("setup") || url.searchParams.get("reminders")) {
+    if (url.searchParams.get("setup") || url.searchParams.get("reminders") || url.searchParams.get("test")) {
       const key = await cfg("tg_cron_key");
       if (!key || !safeEqual(req.headers.get("x-key") ?? "", key)) return new Response("Forbidden", { status: 403 });
       if (url.searchParams.get("setup")) {
@@ -30,6 +41,11 @@ Deno.serve(async (req) => {
       }
       const chatId = env("TELEGRAM_CHAT_ID");
       if (!chatId) return Response.json({ reminded: 0 });
+      if (url.searchParams.get("test")) {
+        const m = await tg.call("sendMessage", { chat_id: chatId, parse_mode: "HTML", disable_web_page_preview: true,
+          text: bookingCaption(sample(), "🧪 <b>TEST alert</b> (not a real booking) — this is how new bookings will look"), reply_markup: mainKeyboard(TEST_REF) });
+        return Response.json({ sent: m.message_id });
+      }
       const cutoff = new Date(Date.now() - 90 * 60_000).toISOString();
       const { data } = await sb.from("rental_bookings").select("*").eq("status", "payment_submitted")
         .lt("payment_submitted_at", cutoff).is("telegram_reminded_at", null).limit(20);
@@ -42,8 +58,10 @@ Deno.serve(async (req) => {
     const secret = await cfg("tg_webhook_secret");
     if (!secret || !safeEqual(req.headers.get("x-telegram-bot-api-secret-token") ?? "", secret)) return new Response("Forbidden", { status: 403 });
     const store = {
-      async getByRef(ref: string) { return ((await sb.from("rental_bookings").select("*").eq("ref", ref).limit(1)).data ?? [])[0] ?? null; },
+      async getByRef(ref: string) {
+        if (ref === TEST_REF) return sample(); return ((await sb.from("rental_bookings").select("*").eq("ref", ref).limit(1)).data ?? [])[0] ?? null; },
       async update(ref: string, patch: Record<string, unknown>) {
+        if (ref === TEST_REF) return { ...sample(), ...patch };
         const { data, error } = await sb.from("rental_bookings").update(patch).eq("ref", ref).select().single();
         if (error) throw new Error(error.message);
         return data;
