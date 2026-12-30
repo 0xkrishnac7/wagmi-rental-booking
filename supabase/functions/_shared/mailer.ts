@@ -205,7 +205,10 @@ export async function smtpSend(opts: { user: string; pass: string; to: string; f
 
 // ---------- the team's copy of each new booking ----------
 
-export function teamBookingEmail(b: Row, shot?: Attachment | null): Mail {
+export function teamBookingEmail(b: Row, att?: Attachment | Attachment[] | null): Mail {
+  const atts = (Array.isArray(att) ? att : att ? [att] : []).filter(Boolean);
+  const shot = atts.find((a) => a.filename.includes("payment")) ?? null;
+  const manual = b.kyc_status === "MANUAL_REVIEW";
   const plan = getPlan(b.plan_id)?.label ?? String(b.plan_id ?? "");
   const name = String(b.id_name || b.customer_name || "");
   const handover: Record<string, string> = { self: "Self pick-up and drop", deliver: "We deliver, they drop", collect: "They pick up, we collect", both: "Delivery + collection" };
@@ -215,13 +218,13 @@ export function teamBookingEmail(b: Row, shot?: Attachment | null): Mail {
     ["Handover", handover[b.handover ?? "self"] ?? String(b.handover)],
     ["Name", name], ["Phone", p ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : "-"], ["Email", String(b.email ?? "-")],
     ["Address", `${b.address ?? ""} ${b.pincode ?? ""}`.trim() || "-"],
-    ["Aadhaar", b.id_name_match === false ? "Verified, but the name differs from the one typed" : "Verified"],
-    ["Address check", b.id_address_match ? "Matches Aadhaar" : b.address_proof_match ? `Address proof matches (${b.address_proof_score ?? "?"}%)` : "Check the address proof"],
+    ["Aadhaar", manual ? "⚠️ NOT auto-verified: check the attached Aadhaar photos by hand before handover" : b.id_name_match === false ? "Verified, but the name differs from the one typed" : "Verified"],
+    ["Address check", manual ? (b.address_proof_path ? "Address proof uploaded: compare with the Aadhaar" : "Compare the typed address with the Aadhaar") : b.id_address_match ? "Matches Aadhaar" : b.address_proof_match ? `Address proof matches (${b.address_proof_score ?? "?"}%)` : "Check the address proof"],
     ["Games", String(b.extra_games_note || "-")],
     ["Extra controllers", String(b.extra_controllers ?? 0)],
     ["Total", `${inr(b.total_inr)} (includes ${inr(b.deposit_inr)} deposit)`],
   ];
-  const subject = `New PS5 booking ${b.ref} · ${inr(b.total_inr)} · ${name || "customer"}: confirm payment`;
+  const subject = `New PS5 booking ${b.ref} · ${inr(b.total_inr)} · ${name || "customer"}: confirm payment${manual ? " + CHECK ID" : ""}`;
   const lead = `A new PS5 rental booking came in. Check the ${inr(b.total_inr)} payment in PhonePe Business${shot ? " (screenshot attached)" : ""}, then tap ✅ Mark paid in the Telegram group. That sends the customer their confirmation.`;
   const text = [lead, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", "Reply to this email to write to the customer."].join("\n");
   const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;color:#1b1111;font-size:14px;line-height:1.5">
@@ -231,18 +234,18 @@ ${rows.map(([k, v]) => `<tr><td style="padding:5px 14px 5px 0;color:#6b5a5a;vert
 </table>
 <p style="margin:14px 0 0;color:#6b5a5a">Reply to this email to write to the customer.</p></body></html>`;
   const okReply = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(String(b.email ?? ""));
-  return { subject, text, html, replyTo: okReply ? String(b.email) : undefined, attachments: shot ? [shot] : undefined };
+  return { subject, text, html, replyTo: okReply ? String(b.email) : undefined, attachments: atts.length ? atts : undefined };
 }
 
 /** Emails the team (TEAM_EMAIL, default WAGMI's Gmail) each new booking with the payment screenshot. */
-export function teamMailer(env: Env, connect?: Connect): ((row: Row, shot?: Attachment | null) => Promise<MailResult>) | undefined {
+export function teamMailer(env: Env, connect?: Connect): ((row: Row, att?: Attachment | Attachment[] | null) => Promise<MailResult>) | undefined {
   const pass = (env("GMAIL_APP_PASSWORD") ?? "").replace(/\s+/g, "");
   if (!pass) return undefined;
   const user = env("GMAIL_USER") || GMAIL_DEFAULT;
   const to = env("TEAM_EMAIL") || user;
-  return async (row, shot) => {
+  return async (row, att) => {
     try {
-      await smtpSend({ user, pass, to, fromName: "WAGMI Rental Bookings", mail: teamBookingEmail(row, shot) }, connect);
+      await smtpSend({ user, pass, to, fromName: "WAGMI Rental Bookings", mail: teamBookingEmail(row, att) }, connect);
       return "sent";
     } catch (e) {
       console.error("team mail", row.ref, (e as Error).message);

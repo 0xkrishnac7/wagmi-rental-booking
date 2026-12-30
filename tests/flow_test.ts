@@ -191,7 +191,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
 });
 
 Deno.test("ID checks: forged, not-a-QR, under 18, phone/name mismatch flagged", async () => {
-  const db = memDb(); const d = deps(db);
+  const db = memDb(); const d = { ...deps(db), env: (k: string) => k === "KYC_MANUAL_FALLBACK" ? "off" : SECRETS[k] };
   const forged = await post(d, await startBody({ qr: await makeQr(adult, forger.privateKey) }));
   assertEquals(forged.status, 400); assert(forged.body.error.includes("genuine"));
   const junk = await post(d, await startBody({ qr: "12345678901234567890" }));
@@ -393,4 +393,20 @@ Deno.test("12 Hours is same-day: full 12h before noon, otherwise back by midnigh
   assertEquals(rentalEnd(12, ist("2027-01-05T18:30:00")).toISOString(), ist("2027-01-06T00:00:00").toISOString());
   // Longer plans keep their full hours
   assertEquals(rentalEnd(24, ist("2027-01-05T18:30:00")).toISOString(), ist("2027-01-06T18:30:00").toISOString());
+});
+
+Deno.test("manual ID fallback (default on): unreadable or unverified QR still books, as MANUAL_REVIEW; under 18 still refused", async () => {
+  const db = memDb(); const d = deps(db);
+  const none = await post(d, await startBody({ qr: "", address: "Flat 9, Somewhere Else Road, Kharadi, Pune", pincode: "411014" }));
+  assertEquals(none.status, 200, JSON.stringify(none.body));
+  assertEquals(db.rows[0].kyc_status, "MANUAL_REVIEW");
+  assert(String(db.rows[0].staff_notes).includes("check the Aadhaar photos"));
+  assertEquals(db.rows[0].id_name, null);
+  const forged = await post(d, await startBody({ phone: "9876500001", qr: await makeQr(adult, forger.privateKey) }));
+  assertEquals(forged.status, 200);
+  assertEquals(db.rows[1].kyc_status, "MANUAL_REVIEW");
+  const kid = await post(d, await startBody({ phone: "9876500002" }, { ...adult, dob: "10-05-2010" }));
+  assertEquals(kid.status, 400); assert(kid.body.error.includes("18"));
+  const ok = await post(d, await startBody({ phone: "9876500003" }));
+  assertEquals(ok.status, 200); assertEquals(db.rows.at(-1)!.kyc_status, "QR_VERIFIED");
 });

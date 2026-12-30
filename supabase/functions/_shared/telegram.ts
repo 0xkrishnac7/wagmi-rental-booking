@@ -39,8 +39,11 @@ const phone10 = (p: unknown) => String(p ?? "").replace(/\D/g, "").slice(-10);
 /** The alert text (Telegram HTML). */
 export function bookingCaption(b: Row, headline = "🎮 <b>New PS5 booking — payment to confirm</b>"): string {
   const plan = getPlan(b.plan_id)?.label ?? b.plan_id;
-  const id = b.id_name_match === false ? "⚠️ Aadhaar verified, name differs" : "✓ Aadhaar verified";
-  const addr = b.id_address_match ? "address matches Aadhaar"
+  const manual = b.kyc_status === "MANUAL_REVIEW";
+  const id = manual ? "⚠️ <b>ID NOT auto-verified: check the Aadhaar photos (sent below and by email) before handover</b>"
+    : b.id_name_match === false ? "⚠️ Aadhaar verified, name differs" : "✓ Aadhaar verified";
+  const addr = manual ? (b.address_proof_path ? "address proof uploaded" : "compare the address with the Aadhaar")
+    : b.id_address_match ? "address matches Aadhaar"
     : b.address_proof_match ? `address proof matches (${b.address_proof_score ?? "?"}%)` : "⚠️ check address proof";
   const extras = b.extra_controllers ? ` · ${b.extra_controllers} extra controller${b.extra_controllers > 1 ? "s" : ""}` : "";
   const p = phone10(b.phone);

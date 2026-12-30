@@ -131,6 +131,7 @@ textarea.in{min-height:84px;resize:vertical;font:500 1rem var(--body)}
 .opt-tag{font-size:.8rem;color:var(--muted);font-weight:400}
 .qrstate.ok{color:var(--ok)}
 .qrstate.bad{color:var(--red-text)}
+.qrstate.warn{color:#f0b429}
 .paybox{text-align:center;background:var(--panel-2);border:1px solid var(--line);border-radius:3px;padding:16px 14px;margin-bottom:14px}
 .payamt{font:700 2.2rem/1 var(--display);text-transform:uppercase;margin-bottom:10px}
 .payamt b{color:var(--warn)}
@@ -735,7 +736,6 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!/^[1-9]\d{5}$/.test($("pincode").value.trim())) return "pincode";
     if (!state.aDocs.length) return "your Aadhaar (front and back)";
     if (state.aDocs.some((d) => d.busy)) return "Aadhaar upload (a moment)";
-    if (!state.qr) return "a clear Aadhaar photo (the QR code couldn't be read)";
     if (!state.selfie) return "a photo of you";
     if (state.proofRequired === null && state.addrKey) return "address check (a moment)";
     if (state.proofRequired && !state.proof) return "address proof (your address doesn't match your Aadhaar)";
@@ -1023,8 +1023,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (state.aDocs.some((d) => d.busy)) qrSay('<span class="spin" aria-hidden="true"></span>Reading the QR code…');
     else if (state.qr) qrSay("✓ QR code read. We check it's genuine when you continue.", "ok");
     else if (state.aDocs.some((d) => d.old)) qrSay("This Aadhaar has an old-style QR without UIDAI's signature. Download a fresh e-Aadhaar PDF from myaadhaar.uidai.gov.in and upload it.", "bad");
-    else if (state.aDocs.some((d) => d.lowres)) qrSay("<b>Photo not clear:</b> we couldn't read the QR code because this picture is too small or compressed (for example a photo forwarded on WhatsApp, or a screenshot). Upload the <b>e-Aadhaar PDF</b> file itself (on iPhone: Choose files → <b>Choose File</b>, then pick the PDF from Files), or take a close-up photo of just the QR code.", "bad");
-    else if (state.aDocs.length) qrSay("<b>Photo not clear:</b> we couldn't read the QR code. The Aadhaar QR is very detailed, so a photo of the whole card is often too small. Best: upload the <b>e-Aadhaar PDF</b> (download it free at myaadhaar.uidai.gov.in). Or take a <b>close-up of just the QR code</b> so it fills the screen: card flat, good light, no glare, in focus.", "bad");
+    else if (state.aDocs.some((d) => d.lowres)) qrSay("<b>Photo not clear:</b> we couldn't read the QR code because this picture is too small or compressed (for example a photo forwarded on WhatsApp, or a screenshot). Upload the <b>e-Aadhaar PDF</b> file itself (on iPhone: Choose files → <b>Choose File</b>, then pick the PDF from Files), or take a close-up photo of just the QR code. <b>You can still continue:</b> our team will check your Aadhaar by hand before handover.", "warn");
+    else if (state.aDocs.length) qrSay("<b>Photo not clear:</b> we couldn't read the QR code. The Aadhaar QR is very detailed, so a photo of the whole card is often too small. Best: upload the <b>e-Aadhaar PDF</b> (download it free at myaadhaar.uidai.gov.in). Or take a <b>close-up of just the QR code</b> so it fills the screen: card flat, good light, no glare, in focus. <b>You can still continue:</b> our team will check your Aadhaar by hand before handover.", "warn");
     else qrSay("");
     refresh();
   }

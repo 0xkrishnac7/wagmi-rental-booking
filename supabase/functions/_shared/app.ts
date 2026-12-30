@@ -137,9 +137,19 @@ async function startAction(b: any, deps: Deps) {
   }
 
   // ---- ID check: Aadhaar Secure QR, verified against UIDAI's own signing keys ----
-  const id = await checkAadhaarQr(String(b.qr ?? ""), phone, typedName, now, deps.uidaiKeys ?? UIDAI_KEYS);
+  // Temporary manual fallback (on unless KYC_MANUAL_FALLBACK=off): if the automatic check fails for any reason
+  // other than age, the booking still goes through as MANUAL_REVIEW and the team checks the Aadhaar photos by hand.
+  const manualFallback = (deps.env("KYC_MANUAL_FALLBACK") ?? "on") !== "off";
+  let id: Awaited<ReturnType<typeof checkAadhaarQr>> | null = null, kycProblem = "";
+  try {
+    id = await checkAadhaarQr(String(b.qr ?? ""), phone, typedName, now, deps.uidaiKeys ?? UIDAI_KEYS);
+  } catch (e) {
+    if (!manualFallback || !(e instanceof UserError) || /18 or older/.test(e.message)) throw e;
+    kycProblem = e.message;
+  }
   // ---- Address check: same pincode AND >= 70% of the typed address words on the Aadhaar, else proof is compulsory ----
-  const addr = addressCheck(address, pincode, id.rawAddress);
+  // (Manual review: the team compares the address with the Aadhaar photos instead.)
+  const addr = id ? addressCheck(address, pincode, id.rawAddress) : { match: true, score: null as number | null, pinMatch: null as boolean | null };
   if (!addr.match && !addressProof) {
     throw new UserError("Your address doesn't match your Aadhaar, so an address proof (utility bill or rent agreement) is needed. Add it and try again.");
   }
@@ -173,10 +183,11 @@ async function startAction(b: any, deps: Deps) {
     address_proof_text: proof ? proofText.slice(0, 4000) : null,
     address_proof_score: proof ? proof.score : null, address_proof_match: proof ? proof.match : null,
     declared_at: now.toISOString(), terms_version: TERMS_VERSION, terms_accepted_at: now.toISOString(),
-    kyc_status: "QR_VERIFIED", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
-    id_name: id.name, id_dob: id.dob, id_gender: id.gender, id_address: id.address, id_pincode: id.pincode,
-    id_qr_signer: id.signer, id_phone_match: id.phoneMatch, id_name_match: id.nameMatch,
-    id_address_match: addr.match, id_address_score: addr.score, id_pincode_match: addr.pinMatch,
+    kyc_status: id ? "QR_VERIFIED" : "MANUAL_REVIEW", kyc_checked_at: now.toISOString(), kyc_attempts: 1,
+    ...(id ? {} : { staff_notes: `ID auto-check failed, check the Aadhaar photos by hand: ${kycProblem}`.slice(0, 500) }),
+    id_name: id?.name ?? null, id_dob: id?.dob ?? null, id_gender: id?.gender ?? null, id_address: id?.address ?? null, id_pincode: id?.pincode ?? null,
+    id_qr_signer: id?.signer ?? null, id_phone_match: id?.phoneMatch ?? null, id_name_match: id?.nameMatch ?? null,
+    id_address_match: id ? addr.match : null, id_address_score: id ? addr.score : null, id_pincode_match: id ? addr.pinMatch : null,
     rent_inr: q.rent, addons_inr: q.addons, deposit_inr: q.deposit, total_inr: q.total,
   });
   return { id: row.id, token: row.access_token, ref: row.ref, booking: publicView(row) };
