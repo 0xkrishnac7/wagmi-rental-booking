@@ -33,12 +33,21 @@ export function when(iso: string): string {
   return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
-/** When the return reminder goes out. */
+/** When the return reminder is due: 30% of the time left on 12 Hours / 24 Hours, 1 day before on longer plans.
+ *  Never at night: if that falls between 10 PM and 9 AM (India time), it moves to 9 PM the evening before,
+ *  or, if the rental hadn't started by then, to 9 AM (as long as that's still before the return). */
 export function reminderAt(b: Row): Date {
   const start = new Date(b.start_at).getTime(), end = new Date(b.end_at).getTime();
   const hours = getPlan(b.plan_id)?.hours ?? (end - start) / 3600_000;
-  if (hours <= 24) return new Date(end - 0.3 * (end - start));   // 12 Hours, 24 Hours: 30% of the time left
-  return new Date(end - 24 * 3600_000);                          // 3 Days, 1 Week, 1 Month: 1 day before
+  const due = hours <= 24 ? end - 0.3 * (end - start) : end - 24 * 3600_000;
+  const H = 3600_000, ist = due + 5.5 * H, dayStart = Math.floor(ist / (24 * H)) * 24 * H - 5.5 * H; // 00:00 IST of that day
+  const hr = (ist % (24 * H)) / H;
+  if (hr >= 9 && hr < 22) return new Date(due);
+  const ninePm = hr >= 22 ? dayStart + 21 * H : dayStart - 3 * H;          // 9 PM that evening / the evening before
+  if (ninePm >= start + 30 * 60_000) return new Date(ninePm);
+  const nineAm = hr >= 22 ? dayStart + 33 * H : dayStart + 9 * H;           // 9 AM the next morning / that morning
+  if (nineAm <= end - 30 * 60_000) return new Date(nineAm);
+  return new Date(due);
 }
 
 // Meta rejects template values with new lines, tabs or more than 4 spaces in a row.
@@ -58,6 +67,16 @@ export function templateParams(b: Row, kind: WaKind): string[] {
     ? "We'll come to collect it from your address. Please keep the console, controllers, cables and games packed and ready."
     : `Please drop the console, controllers, cables and games back at ${SHOP} by then.`;
   return [first, b.ref, when(b.end_at), back].map(val);
+}
+
+/** The message as plain text (the template with its values filled in), for a prefilled wa.me link. */
+export function waText(b: Row, kind: WaKind): string {
+  const ps = templateParams(b, kind);
+  return WA_TEMPLATES[kind].body.replace(/\{\{(\d+)\}\}/g, (_, i) => ps[Number(i) - 1] ?? "");
+}
+export function waLink(b: Row, kind: WaKind): string | null {
+  const to = waNumber(b.phone);
+  return to ? `https://wa.me/${to}?text=${encodeURIComponent(waText(b, kind))}` : null;
 }
 
 export const waNumber = (p: unknown) => { const d = String(p ?? "").replace(/\D/g, "").slice(-10); return /^[6-9]\d{9}$/.test(d) ? "91" + d : null; };

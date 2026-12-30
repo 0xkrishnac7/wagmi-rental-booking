@@ -2,11 +2,12 @@
 //   POST (from Telegram, header X-Telegram-Bot-Api-Secret-Token)   → button taps: mark paid / cancel; "/id" tells the chat id
 //   POST ?setup=1    with header x-key (app_config.tg_cron_key)     → registers this URL as the bot's webhook
 //   POST ?testmail=1 with header x-key                              → sends a sample confirmation email to WAGMI's own Gmail
+//   POST ?testnudge=1 with header x-key                             → sample return-reminder message in the group (button opens WhatsApp to WAGMI's own number)
 //   POST ?reminders=1 with header x-key                              → reminds the group about unconfirmed payments (every 10 min)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { serverKey } from "../_shared/db.ts";
 import { safeEqual } from "../_shared/crypto.ts";
-import { bookingCaption, handleTgUpdate, mainKeyboard, sendReminder, tgApi } from "../_shared/telegram.ts";
+import { bookingCaption, handleTgUpdate, mainKeyboard, sendReminder, sendReturnNudge, tgApi } from "../_shared/telegram.ts";
 import { customerMailer, GMAIL_DEFAULT } from "../_shared/mailer.ts";
 import { reminderAt, waSender } from "../_shared/whatsapp.ts";
 
@@ -33,7 +34,7 @@ Deno.serve(async (req) => {
   if (!token) return new Response("Telegram not set up", { status: 503 });
   const tg = tgApi(token);
   try {
-    if (url.searchParams.get("setup") || url.searchParams.get("reminders") || url.searchParams.get("test") || url.searchParams.get("testmail")) {
+    if (url.searchParams.get("setup") || url.searchParams.get("reminders") || url.searchParams.get("test") || url.searchParams.get("testmail") || url.searchParams.get("testnudge")) {
       const key = await cfg("tg_cron_key");
       if (!key || !safeEqual(req.headers.get("x-key") ?? "", key)) return new Response("Forbidden", { status: 403 });
       if (url.searchParams.get("testmail")) {
@@ -50,21 +51,27 @@ Deno.serve(async (req) => {
         return Response.json({ ok: true, bot: me.username });
       }
       if (url.searchParams.get("reminders")) {
-        // WhatsApp return reminders (paid rentals whose reminder time has come and that haven't ended)
-        const waSend = waSender(env);
-        if (waSend) {
-          const nowIso = new Date().toISOString();
-          const { data: due } = await sb.from("rental_bookings").select("*").in("status", ["paid", "active"])
-            .is("wa_reminded_at", null).gt("end_at", nowIso).lt("start_at", nowIso).limit(50);
-          for (const b of due ?? []) {
-            if (reminderAt(b).getTime() > Date.now()) continue;
-            const r = await waSend(b, "reminder");
-            if (r === "sent" || r === "no_phone") await sb.from("rental_bookings").update({ wa_reminded_at: nowIso }).eq("id", b.id);
-          }
+        // Return reminders for paid rentals whose reminder time has come and that haven't ended.
+        // With the WhatsApp Cloud API set up (WA_TOKEN) they go out by themselves; otherwise the team gets a
+        // Telegram message with a one-tap "Send reminder on WhatsApp" button (free, from WAGMI's own number).
+        const waSend = waSender(env), group = env("TELEGRAM_CHAT_ID");
+        const nowIso = new Date().toISOString();
+        const { data: due } = await sb.from("rental_bookings").select("*").in("status", ["paid", "active"])
+          .is("wa_reminded_at", null).gt("end_at", nowIso).lt("start_at", nowIso).limit(50);
+        for (const b of due ?? []) {
+          if (reminderAt(b).getTime() > Date.now()) continue;
+          let done = false;
+          if (waSend) { const r = await waSend(b, "reminder"); done = r === "sent" || r === "no_phone"; }
+          else if (group) { await sendReturnNudge(tg, group, b); done = true; }
+          if (done) await sb.from("rental_bookings").update({ wa_reminded_at: nowIso }).eq("id", b.id);
         }
       }
       const chatId = env("TELEGRAM_CHAT_ID");
       if (!chatId) return Response.json({ reminded: 0 });
+      if (url.searchParams.get("testnudge")) {
+        await sendReturnNudge(tg, chatId, { ...sample(), phone: "9272399298", id_name: "Test Customer" });
+        return Response.json({ nudged: true });
+      }
       if (url.searchParams.get("test")) {
         const m = await tg.call("sendMessage", { chat_id: chatId, parse_mode: "HTML", disable_web_page_preview: true,
           text: bookingCaption(sample(), "🧪 <b>TEST alert</b> (not a real booking) — this is how new bookings will look"), reply_markup: mainKeyboard(TEST_REF) });

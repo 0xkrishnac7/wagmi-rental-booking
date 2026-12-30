@@ -1,6 +1,7 @@
 // Team alerts in a Telegram group: every new booking (with the UPI payment screenshot) and
 // buttons to mark it paid or cancel it, a reminder if nobody confirms within 90 minutes.
 import { getPlan } from "./pricing.ts";
+import { waLink, waText, when as waWhen } from "./whatsapp.ts";
 
 export type Env = (k: string) => string | undefined;
 export type Row = Record<string, any>;
@@ -67,14 +68,21 @@ const confirmKeyboard = (ref: string, paid: boolean) => ({ inline_keyboard: [[
 ]] });
 
 export function whatsappConfirmLink(b: Row): string {
+  return waLink(b, "confirmed") ?? `https://wa.me/91${phone10(b.phone)}?text=${encodeURIComponent(waText(b, "confirmed"))}`;
+}
+
+/** Return reminder for the team: one tap opens WhatsApp (on the WAGMI phone) with the reminder typed out. */
+export async function sendReturnNudge(tg: TgApi, chatId: string, b: Row) {
   const plan = getPlan(b.plan_id)?.label ?? b.plan_id;
-  const pick = b.handover === "deliver" || b.handover === "both"
-    ? "We'll deliver at your slot and call before we arrive."
-    : "Pick it up at WAGMI Gaming, 1st Floor, Evolve Squash Court, Undri. Bring your Aadhaar.";
-  const text = `Hi ${String(b.id_name || b.customer_name || "").split(" ")[0]}, your PS5 rental ${b.ref} is confirmed ✅\n` +
-    `${plan}: ${ist(b.start_at)} to ${ist(b.end_at)}.\n${pick}\n` +
-    `Within 1 hour of getting the PS5, please send us photos and a short video of it working. Thanks for choosing WAGMI Gaming! 🎮`;
-  return `https://wa.me/91${phone10(b.phone)}?text=${encodeURIComponent(text)}`;
+  const url = waLink(b, "reminder");
+  const back = b.handover === "collect" || b.handover === "both" ? "We collect it from them" : "They drop it back at WAGMI";
+  await tg.call("sendMessage", {
+    chat_id: chatId, parse_mode: "HTML", disable_web_page_preview: true,
+    text: `⏰ <b>Return reminder due</b>\n<b>${esc(b.ref)}</b> · ${esc(b.id_name || b.customer_name)} · ${esc(plan)}\n` +
+      `Return by <b>${esc(waWhen(b.end_at))}</b> · ${esc(back)}\n\nTap below to send the reminder from WhatsApp, then hit Send.`,
+    ...(url ? { reply_markup: { inline_keyboard: [[{ text: "💬 Send reminder on WhatsApp", url }]] } } : {}),
+    ...(b.telegram_msg_id ? { reply_parameters: { message_id: Number(b.telegram_msg_id), allow_sending_without_reply: true } } : {}),
+  });
 }
 
 /** Sends the new-booking alert (with the payment screenshot if we have it). Returns the Telegram message id. */

@@ -188,3 +188,11 @@ From WAGMI's WhatsApp number, two pre-approved "utility" templates (about ₹0.1
 The template wording is in `supabase/functions/_shared/whatsapp.ts` (WA_TEMPLATES): if you change it there,
 change the template in WhatsApp Manager too (it needs Meta's approval again).
 Secrets: `WA_TOKEN` (permanent system-user token) and `WA_PHONE_ID` (Phone number ID). Without them nothing is sent.
+
+**How it runs now (free mode, no WA_TOKEN):** nothing is sent by Meta. Instead:
+- after **Mark paid**, the Telegram message has a **💬 Send confirmation on WhatsApp** button;
+- when a return reminder is due, the bot posts **⏰ Return reminder due** in the Telegram group with a
+  **💬 Send reminder on WhatsApp** button.
+One tap opens WhatsApp on the WAGMI phone with the message already typed; just hit Send.
+Reminders never go out at night: a reminder due between 10 PM and 9 AM moves to 9 PM the evening before
+(or 9 AM, if the rental hadn't started by 9 PM).
