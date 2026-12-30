@@ -56,9 +56,10 @@ with sync_playwright() as p:
     pg.close()
 
     # 3) Happy path with a phone photo of the QR, on phone and desktop
-    for name, vp, start in [("mobile", {"width": 390, "height": 844}, "2026-12-29T11:00"),
+    for name, vp, start in [("mobile", {"width": 390, "height": 844}, "2027-01-05T11:00"),
                             ("desktop", {"width": 1280, "height": 900}, "2027-01-10T11:00")]:
-        pg = b.new_page(viewport=vp, device_scale_factor=2 if name == "mobile" else 1)
+        ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        pg = b.new_page(viewport=vp, device_scale_factor=2 if name == "mobile" else 1, **({"user_agent": ua} if name == "mobile" else {}))
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         fill_form(pg, start)
@@ -116,8 +117,19 @@ with sync_playwright() as p:
         assert pg.text_content("#go") == "Verify ID and pay ₹6,600", pg.text_content("#go")
         pg.screenshot(path=f"{OUT}/{name}-2-qr-read.png", full_page=True)
         pg.click("#go")
+        # Pay by UPI: our QR + amount, then upload the payment screenshot
+        pg.wait_for_selector("#s3:not([hidden])", timeout=20000)
+        assert pg.text_content("#payAmt") == "₹6,600", pg.text_content("#payAmt")
+        assert pg.is_visible("#payQr") and pg.evaluate("document.getElementById('payQr').naturalWidth") > 100
+        assert pg.is_visible("#payLink") == (name == "mobile"), "UPI app button only on phones"
+        assert pg.text_content("#go") == "Send payment screenshot" and pg.is_disabled("#go")
+        pg.screenshot(path=f"{OUT}/{name}-4-upi.png", full_page=True)
+        pg.set_input_files("#payShot", "/tmp/qr_photo.jpg")
+        pg.wait_for_selector("#payShotState img", timeout=10000)
+        pg.click("#go")
         pg.wait_for_selector(".done-card .ref", timeout=20000)
-        pg.screenshot(path=f"{OUT}/{name}-4-paid.png", full_page=True)
+        assert "Payment sent for checking" in pg.text_content(".done-card"), pg.text_content(".done-card")
+        pg.screenshot(path=f"{OUT}/{name}-5-submitted.png", full_page=True)
         assert not errors, errors
         print(name, "OK", pg.text_content(".done-card .ref"))
         pg.close()
@@ -126,4 +138,5 @@ with sync_playwright() as p:
     for r in rows:
         assert "qr" not in r and not any("20261228" in str(v) for v in r.values()), "no QR / reference id stored"
     print([(r["ref"], r["status"], r["total_inr"], r["id_name"], r["id_phone_match"], r["id_name_match"]) for r in rows])
+    assert all(r["status"] == "payment_submitted" and r["payment_proof_path"] == r["ref"] + "/payment.jpg" for r in rows), rows
     b.close()

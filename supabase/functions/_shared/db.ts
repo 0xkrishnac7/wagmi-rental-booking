@@ -9,7 +9,8 @@ export interface Db {
   get(id: string): Promise<Booking | null>;
   getByOrder(orderId: string): Promise<Booking | null>;
   update(id: string, patch: Record<string, unknown>): Promise<Booking>;
-  /** Bookings holding a PS5 in [start, end): paid/active, or checkout opened in the last 15 min. */
+  /** Bookings holding a PS5 in [start, end): paid/active, pay step opened in the last 30 min,
+   *  or a UPI payment screenshot sent in the last 2 hours (waiting for staff to confirm). */
   countOverlapping(startIso: string, endIso: string, excludeId?: string): Promise<number>;
   countByPhoneSince(phone: string, sinceIso: string): Promise<number>;
   countKycSince(sinceIso: string): Promise<number>;
@@ -50,10 +51,11 @@ export function supabaseDb(env: (k: string) => string | undefined): Db {
     getByOrder: async (o) => (await one(sb.from(T).select("*").eq("razorpay_order_id", o).limit(1)))[0] ?? null,
     update: (id, patch) => one(sb.from(T).update(patch).eq("id", id).select().single()),
     async countOverlapping(start, end, excludeId) {
-      const holdSince = new Date(Date.now() - 15 * 60_000).toISOString();
+      const holdSince = new Date(Date.now() - 30 * 60_000).toISOString();
+      const proofSince = new Date(Date.now() - 2 * 3600_000).toISOString();
       let q = sb.from(T).select("id", { count: "exact", head: true })
         .lt("start_at", end).gt("end_at", start)
-        .or(`status.in.(paid,active),and(status.eq.payment_pending,order_created_at.gt.${holdSince})`);
+        .or(`status.in.(paid,active),and(status.eq.payment_pending,order_created_at.gt.${holdSince}),and(status.eq.payment_submitted,payment_submitted_at.gt.${proofSince})`);
       if (excludeId) q = q.neq("id", excludeId);
       const { count, error } = await q;
       if (error) throw new Error(error.message);

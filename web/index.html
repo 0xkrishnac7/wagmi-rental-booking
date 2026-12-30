@@ -131,6 +131,11 @@ textarea.in{min-height:84px;resize:vertical;font:500 1rem var(--body)}
 .opt-tag{font-size:.8rem;color:var(--muted);font-weight:400}
 .qrstate.ok{color:var(--ok)}
 .qrstate.bad{color:var(--red-text)}
+.paybox{text-align:center;background:var(--panel-2);border:1px solid var(--line);border-radius:3px;padding:16px 14px;margin-bottom:14px}
+.payamt{font:700 2.2rem/1 var(--display);text-transform:uppercase;margin-bottom:10px}
+.payamt b{color:var(--warn)}
+#payQr{display:block;margin:0 auto 10px;width:min(280px,80%);height:auto;border-radius:6px;background:#fff}
+.copy{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:3px;padding:2px 8px;font:inherit;font-size:.8rem;cursor:pointer}
 .verified{display:flex;gap:12px;align-items:center;background:rgba(60,207,122,.08);border:1px solid rgba(60,207,122,.35);border-radius:3px;padding:12px 14px}
 .verified .tick{width:28px;height:28px;border-radius:50%;background:var(--ok);color:#06160c;display:grid;place-items:center;font-weight:700;flex:none}
 .notice{border:1px solid rgba(255,176,32,.45);background:rgba(255,176,32,.08);border-radius:3px;padding:12px 14px;margin-top:14px;font-size:.92rem}
@@ -289,7 +294,8 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           <details class="terms">
             <summary>Key terms in short</summary>
             <ul id="termsList">
-              <li>The ₹2,000 security deposit is refunded to the card, UPI or bank account you paid from, after you return the PS5, controllers, game and cables in the same condition.</li>
+              <li>Pay by UPI to our QR code and upload the payment screenshot. Your booking is confirmed once we see the money in our account.</li>
+              <li>The ₹2,000 security deposit is refunded by UPI to the account you paid from, after you return the PS5, controllers, game and cables in the same condition.</li>
               <li><b>Within 1 hour</b> of getting the PS5, WhatsApp photos of every side, the controllers, cables and games, plus a video of it switching on and a game running, to +91 92723 99298. Anything not reported in that hour counts as happening during your rental.</li>
               <li>You pay for any damage, loss or theft: the repair cost, or a new replacement if it can't be repaired. This comes from the deposit first; anything above it is payable within 7 days.</li>
               <li>Late returns are charged at our rental rates.</li>
@@ -301,6 +307,22 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
           </details>
         </div>
         <div id="kycState"></div>
+      </section>
+
+      <section class="step" id="s3" hidden>
+        <h2><span class="n">3</span>Pay by UPI</h2>
+        <div class="paybox">
+          <div class="payamt">Pay <b id="payAmt">–</b></div>
+          <img id="payQr" src="upi-qr.jpg" alt="WAGMI Gaming PhonePe UPI QR code" width="280" height="373">
+          <p class="hint">Scan with any UPI app (PhonePe, Google Pay, Paytm, BHIM) and pay exactly <b id="payAmt2">–</b>. If your app has a note box, add your booking code <b id="payRef">–</b>.</p>
+          <a class="btn ghost" id="payLink" href="#" hidden>Pay in a UPI app on this phone</a>
+          <p class="hint">UPI ID: <b id="payUpi">Q005748020@ybl</b> <button type="button" class="copy" id="copyUpi">Copy</button></p>
+        </div>
+        <label class="f" for="payShot">Screenshot of your payment</label>
+        <div class="idbox"><div class="row"><label>Add screenshot<input type="file" id="payShot" accept="image/*" hidden></label></div></div>
+        <div id="payShotState"></div>
+        <p class="hint">Take the screenshot on your UPI app's "payment successful" screen, with the amount and transaction ID showing.</p>
+        <p class="hint" id="payHold"></p>
       </section>
     </main>
 
@@ -330,7 +352,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     WAGMI Gaming · 1st Floor, Evolve Squash Court, Bhintade Nagar, Bellagio, Undri, Pune 411060 ·
     <a href="tel:+919272399298">+91 92723 99298</a> · <a href="mailto:wagmigaminglounge@gmail.com">wagmigaminglounge@gmail.com</a><br>
     <a href="terms.html">Terms &amp; Conditions</a> · <a href="refund.html">Cancellation &amp; Refunds</a> · <a href="delivery.html">Delivery &amp; Pick-up</a> · <a href="privacy.html">Privacy</a> · <a href="contact.html">Contact</a><br>
-    Payments by Razorpay. ID check: Aadhaar QR verified against UIDAI's digital signature.
+    Pay by UPI (PhonePe, Google Pay, Paytm, BHIM). ID check: Aadhaar QR verified against UIDAI's digital signature.
   </footer>
 </div>
 
@@ -555,9 +577,13 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       const missing = missingField(s);
       const ok = !missing;
       go.disabled = !ok; go.textContent = q ? `Verify ID and pay ${inr(q.total)}` : "Verify ID and pay";
-      $("goHint").textContent = ok ? "We check your Aadhaar, then open Razorpay (UPI, cards, netbanking)." : `Still needed: ${missing}.`;
+      $("goHint").textContent = ok ? (upiMode() ? "We check your Aadhaar, then show our UPI QR code to pay." : "We check your Aadhaar, then open Razorpay (UPI, cards, netbanking).") : `Still needed: ${missing}.`;
     } else if (b.paid) {
       go.hidden = true; $("goHint").hidden = true;
+    } else if (b.id_verified && upiMode()) {
+      go.hidden = false; $("goHint").hidden = false;
+      go.disabled = !state.payShot; go.textContent = "Send payment screenshot";
+      $("goHint").textContent = state.payShot ? "We'll check your payment and confirm your booking." : "Pay by UPI in step 3, then add the screenshot.";
     } else if (b.id_verified) {
       go.disabled = false; go.textContent = `Pay ${inr(b.total)}`;
       $("goHint").textContent = "UPI, cards and netbanking via Razorpay.";
@@ -647,6 +673,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     lockForm(true);
     const k = $("kycState");
     if (b.paid) return showDone();
+    if (b.payment_submitted) return showSubmitted();
     $("s2").classList.remove("done");
     if (b.id_verified) {
       $("s2").classList.add("done");
@@ -658,6 +685,55 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!b.paid) k.insertAdjacentHTML("beforeend", `<button type="button" class="btn ghost" id="fresh">Start a new booking instead</button>`);
     const f = $("fresh"); if (f) f.onclick = () => { try { localStorage.removeItem("wagmiBooking"); } catch {} location.replace(location.pathname); };
     refresh();
+    if (b.id_verified && upiMode() && !state.upi) openUpi().catch((e) => say(e.message));
+  }
+
+  // ---------- pay by UPI QR + screenshot ----------
+  const upiMode = () => state.payment?.mode !== "razorpay";
+  async function openUpi() {
+    const u = await call("upi_start", { id: state.id, token: state.token });
+    state.upi = u; if (u.booking) state.booking = u.booking;
+    if (state.booking?.payment_submitted) return showSubmitted();
+    $("payAmt").textContent = $("payAmt2").textContent = inr(u.amount);
+    $("payRef").textContent = state.booking.ref; $("payUpi").textContent = u.upi_id;
+    $("payQr").src = u.qr;
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    $("payLink").hidden = !mobile; $("payLink").href = u.upi_link;
+    $("payHold").textContent = `Your PS5 is held for ${u.hold_minutes} minutes while you pay, then for ${u.proof_hold_hours} hours after you send the screenshot, while we check it.`;
+    $("s3").hidden = false;
+    $("s3").scrollIntoView({ behavior: "smooth", block: "start" });
+    refresh();
+  }
+  $("copyUpi").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("payUpi").textContent); $("copyUpi").textContent = "Copied"; } catch { $("copyUpi").textContent = "Copy failed"; }
+    setTimeout(() => { $("copyUpi").textContent = "Copy"; }, 2000);
+  });
+  $("payShot").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    $("payShotState").innerHTML = '<div class="thumb"><span class="spin" aria-hidden="true"></span>Preparing screenshot…</div>';
+    try {
+      state.payShot = await shrink(f, 1600, 0.85);
+      $("payShotState").innerHTML = `<div class="thumb"><img src="${state.payShot}" alt="">✓ Screenshot added</div>`;
+    } catch (err) { state.payShot = null; $("payShotState").innerHTML = `<div class="qrstate bad">${esc(err.message)}</div>`; }
+    refresh();
+  });
+  function showSubmitted() {
+    const b = state.booking;
+    const amt = state.upi?.amount ?? b.total;
+    const wa = `https://wa.me/919272399298?text=${encodeURIComponent(`Hi, I've paid ${inr(amt)} by UPI for PS5 rental ${b.ref} and uploaded the screenshot.`)}`;
+    $("app").hidden = true;
+    $("done").hidden = false;
+    $("done").innerHTML = `<section class="step done-card">
+      <h2 style="justify-content:center"><span class="n" style="background:var(--warn);color:#1a0d00">⏳</span>Payment sent for checking</h2>
+      <div class="ref">${esc(b.ref)}</div>
+      <p><b>${esc(b.plan.label)}</b> · starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.</p>
+      <p>We've got your payment screenshot for ${inr(amt)}. We'll check it with our bank and confirm your booking on WhatsApp. Your PS5 is held for ${state.upi?.proof_hold_hours ?? 2} hours while we check.</p>
+      <a class="btn" href="${wa}" target="_blank" rel="noopener">Tell us on WhatsApp</a>
+      <button type="button" class="btn ghost" id="recheck">Check booking status</button>
+      <p class="hint">Paid by mistake or paid the wrong amount? WhatsApp <a href="tel:+919272399298">+91 92723 99298</a> with your booking code.</p>
+    </section>`;
+    $("recheck").onclick = () => location.reload();
   }
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -714,8 +790,15 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         state.booking = r.booking;
         busy(false);
         renderBooking();
+        if (upiMode()) return; // renderBooking opens the UPI QR (step 3)
         busy(true, "Opening payment");
         await pay();
+      } else if (b.id_verified && !b.paid && upiMode()) {
+        if (!state.payShot) return;
+        busy(true, "Sending screenshot");
+        state.booking = await call("submit_payment", { id: state.id, token: state.token, screenshot: state.payShot });
+        busy(false); state.payShot = null;
+        showSubmitted();
       } else if (b.id_verified && !b.paid) {
         busy(true, "Opening payment");
         await pay();
@@ -937,6 +1020,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       state.selfOnlyMax = p.self_pickup_only_max_hours ?? 12; state.porterNote = p.porter_note || "";
       if (p.handover_window) state.win = p.handover_window;
       state.catalog = p.games || { paid: [], free: [] };
+      state.payment = p.payment || { mode: "razorpay" };
       $("incl").textContent = `Every plan: ${p.included}. Deposit ₹2,000, refunded when you return it.`;
       renderPlans();
       if (!p.open) { $("paused").hidden = false; $("app").hidden = true; return; }

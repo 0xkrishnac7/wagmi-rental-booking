@@ -13,6 +13,7 @@ import { makeQr, testKeyPair } from "./qr_fixture.ts";
 
 const SECRETS: Record<string, string> = {
   RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: "secret123", RAZORPAY_WEBHOOK_SECRET: "whsec",
+  PAYMENT_MODE: "razorpay", // the Razorpay tests below; the UPI test switches this off
 };
 const env = (k: string) => SECRETS[k];
 const { privateKey, key: TEST_KEY } = await testKeyPair();
@@ -28,9 +29,10 @@ export function memDb(settings: Record<string, string> = {}): Db & { rows: Booki
     async getByOrder(o) { const b = rows.find((x) => x.razorpay_order_id === o); return b ? { ...b } : null; },
     async update(id, p) { const b = rows.find((x) => x.id === id)!; Object.assign(b, p); return { ...b }; },
     async countOverlapping(st, en, ex) {
-      const hold = Date.now() - 15 * 60_000;
+      const hold = Date.now() - 30 * 60_000, proof = Date.now() - 2 * 3600_000;
       return rows.filter((b) => b.id !== ex && b.start_at < en && b.end_at > st &&
-        (["paid", "active"].includes(b.status) || (b.status === "payment_pending" && Date.parse(b.order_created_at) > hold))).length;
+        (["paid", "active"].includes(b.status) || (b.status === "payment_pending" && Date.parse(b.order_created_at) > hold) ||
+         (b.status === "payment_submitted" && Date.parse(b.payment_submitted_at) > proof))).length;
     },
     async countByPhoneSince(ph, since) { return rows.filter((b) => b.phone === ph && b.created_at >= since).length; },
     async countKycSince() { return 0; },
@@ -154,7 +156,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
-  assertEquals(row.terms_version, "v5-2026-12-28"); assert(row.terms_accepted_at);
+  assertEquals(row.terms_version, "v6-2026-12-30"); assert(row.terms_accepted_at);
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
@@ -330,4 +332,35 @@ Deno.test("allowed origins: several site addresses, comma-separated", async () =
   assertEquals((await ask("https://gamingrentals.wagmitribe.xyz")).headers.get("access-control-allow-origin"), "https://gamingrentals.wagmitribe.xyz");
   assertEquals((await ask("https://0xkrishnac7.github.io")).headers.get("access-control-allow-origin"), "https://0xkrishnac7.github.io");
   assertEquals((await ask("https://evil.example")).headers.get("access-control-allow-origin"), "https://0xkrishnac7.github.io");
+});
+
+Deno.test("UPI mode: QR details, screenshot upload, PS5 held until staff confirm", async () => {
+  const db = memDb();
+  const d = { ...deps(db), env: (k: string) => k === "PAYMENT_MODE" ? "" : SECRETS[k] };
+  const p = await post(d, { action: "plans" });
+  assertEquals(p.body.payment.mode, "upi"); assertEquals(p.body.payment.upi_id, "Q005748020@ybl");
+  const s = await post(d, await startBody());
+  assertEquals(s.status, 200, JSON.stringify(s.body));
+  const { id, token } = s.body;
+  assertEquals((await post(d, { action: "create_order", id, token })).status, 400); // Razorpay is off
+  // Can't send a screenshot that isn't a photo
+  assertEquals((await post(d, { action: "submit_payment", id, token, screenshot: "abc" })).status, 400);
+  const u = await post(d, { action: "upi_start", id, token });
+  assertEquals(u.status, 200, JSON.stringify(u.body));
+  assertEquals(u.body.amount, 5350);
+  assert(u.body.upi_link.startsWith("upi://pay?pa=Q005748020%40ybl&pn=WAGMI%20Gaming&am=5350.00&cu=INR&tn=PS5%20rental%20WG-"));
+  assertEquals(db.rows[0].status, "payment_pending");
+  const sub = await post(d, { action: "submit_payment", id, token, screenshot: fakeJpeg() });
+  assertEquals(sub.status, 200, JSON.stringify(sub.body));
+  assertEquals(sub.body.payment_submitted, true); assertEquals(sub.body.paid, false); assertEquals(sub.body.id_verified, true);
+  const row = db.rows[0];
+  assertEquals(row.status, "payment_submitted"); assertEquals(row.payment_proof_path, `${row.ref}/payment.jpg`);
+  assert(docs.has(`${row.ref}/payment.jpg`)); assertEquals(row.total_inr, 5350);
+  // The PS5 stays held while staff check the screenshot
+  assertEquals(await db.countOverlapping(row.start_at, row.end_at), 1);
+  // Re-sending a screenshot is fine; staff mark it paid in Supabase
+  assertEquals((await post(d, { action: "submit_payment", id, token, screenshot: fakeJpeg() })).status, 200);
+  row.status = "paid";
+  const st = await post(d, { action: "status", id, token });
+  assertEquals(st.body.paid, true);
 });

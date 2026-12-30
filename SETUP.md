@@ -42,7 +42,7 @@ Do everything in **test mode** first. No real money moves until step 7.
    Pick a strong database password and save it in your password manager.
    *Do not use the BYOB project.*
 2. Open **SQL Editor** → **New query**. Paste everything from
-   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql`, `004_form_fields.sql`, `005_aadhaar_photos.sql`, `006_address_check.sql`, `007_games.sql` and `008_terms.sql`.
+   `supabase/migrations/001_rental_bookings.sql` → **Run**. Then the same for `002_aadhaar_qr.sql`, `003_server_grants.sql`, `004_form_fields.sql`, `005_aadhaar_photos.sql`, `006_address_check.sql`, `007_games.sql`, `008_terms.sql` and `009_upi_payment.sql`.
 3. Note your **project ref**: the 20 letters in the address, e.g. `https://supabase.com/dashboard/project/abcdefghijklmnopqrst`.
 
 ### 2. Razorpay test keys
@@ -115,3 +115,20 @@ need them (Table Editor, or ask Claude to add an automatic clean-up).
 - `certs/` + `tools/make_uidai_keys.py`: UIDAI certificates → pinned keys (fingerprints checked)
 - `tests/flow_test.ts`: `deno test -A tests/flow_test.ts`
 - `tests/dev_server.ts` + `tests/browser_test.py`: full click-through with test-signed QRs and fake Razorpay
+
+## Confirming UPI payments (daily staff task)
+
+Customers pay by scanning the WAGMI Gaming PhonePe QR (`Q005748020@ybl`) and upload a screenshot.
+The booking then shows status **`payment_submitted`** and the PS5 is held for **2 hours**.
+
+1. Supabase → **Table Editor** → `rental_bookings_staff` → look for status `payment_submitted`.
+2. Open the screenshot: **Storage** → `rental-docs` → the booking code folder → `payment.jpg`.
+3. **Check the money in the PhonePe Business app or your bank**: same amount (`total_inr`), and the
+   transaction ID on the screenshot. Never confirm from the screenshot alone; they can be faked.
+4. If it's there: Table Editor → `rental_bookings` → that row → set `status` to **`paid`** and `paid_at`
+   to now → Save. WhatsApp the customer that they're confirmed. If they reload the page they see "You're booked".
+5. If it isn't there: WhatsApp the customer. If they can't show the payment, set `status` to `cancelled`.
+6. Deposit refund after return: send it by UPI from PhonePe Business to the account they paid from,
+   and put the amount in `deposit_refunded_inr`.
+
+To switch back to Razorpay later, add the Supabase secret `PAYMENT_MODE` = `razorpay` (and live keys).

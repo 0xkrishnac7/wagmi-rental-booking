@@ -4,6 +4,8 @@
 //   status         → booking summary (to resume a booking)
 //   create_order   → Razorpay order for rent + add-ons + deposit (amount worked out here)
 //   verify_payment → checks Razorpay's signature and payment, marks the booking paid
+//   upi_start      → (PAYMENT_MODE=upi, the default) holds the PS5 and returns the amount + UPI details
+//   submit_payment → customer uploads their UPI payment screenshot; staff confirm it and set status = paid
 import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, HANDOVER_WINDOW, inHandoverWindow, PORTER_NOTE, SELF_PICKUP_ONLY_MAX_HOURS, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
 import type { GamePick } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
@@ -13,11 +15,17 @@ import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
 /** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
-export const TERMS_VERSION = "v5-2026-12-28";
+export const TERMS_VERSION = "v6-2026-12-30";
 
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date }
 
 const MAX_BOOKINGS_PER_PHONE_PER_DAY = 4;
+
+/** Pay by scanning our PhonePe business QR, then upload a screenshot. Staff check it in the bank app and mark it paid. */
+export const UPI = { id: "Q005748020@ybl", payee: "WAGMI Gaming", qr: "upi-qr.jpg" };
+export const PAY_HOLD_MINUTES = 30;   // PS5 held while the customer is on the pay step
+export const PROOF_HOLD_HOURS = 2;    // PS5 held while staff confirm an uploaded screenshot
+const payMode = (deps: Deps) => (deps.env("PAYMENT_MODE") || "upi").toLowerCase() === "razorpay" ? "razorpay" : "upi";
 const CALL = "Call or WhatsApp +91 92723 99298.";
 const CALL_LC = "call or WhatsApp +91 92723 99298.";
 
@@ -46,6 +54,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       case "check_address":  return reply(await checkAddressAction(body, deps));
       case "status":         return reply(publicView(await load(body, deps.db)));
       case "create_order":   return reply(await createOrderAction(body, deps));
+      case "upi_start":      return reply(await upiStartAction(body, deps));
+      case "submit_payment": return reply(await submitPaymentAction(body, deps));
       case "verify_payment": return reply(await verifyPaymentAction(body, deps));
       default: throw new UserError("Unknown action.");
     }
@@ -58,12 +68,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
 // ---------- actions ----------
 
-async function plansAction({ db }: Deps) {
-  const s = await db.settings();
+async function plansAction(deps: Deps) {
+  const s = await deps.db.settings();
   return {
     open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS,
     games: { paid: PAID_GAMES, free: FREE_GAMES },
     handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, handover_window: HANDOVER_WINDOW, porter_note: PORTER_NOTE,
+    payment: payMode(deps) === "upi"
+      ? { mode: "upi", upi_id: UPI.id, payee: UPI.payee, qr: UPI.qr, hold_minutes: PAY_HOLD_MINUTES, proof_hold_hours: PROOF_HOLD_HOURS }
+      : { mode: "razorpay" },
   };
 }
 
@@ -187,7 +200,49 @@ async function checkAddressAction(b: any, deps: Deps) {
   return { known: true, proof_required: !r.match, pincode_match: r.pinMatch, score: r.score };
 }
 
+async function upiStartAction(b: any, deps: Deps) {
+  const { db } = deps;
+  if (payMode(deps) !== "upi") throw new UserError("Please use the online payment button.");
+  let row = await load(b, db);
+  if (row.status === "paid" || row.status === "active") throw new UserError("This booking is already paid.");
+  if (row.status === "payment_submitted") return { ...upiDetails(row), booking: publicView(row) };
+  if (!["verified", "payment_pending"].includes(row.status)) throw new UserError("Please finish the ID check first.");
+  const q = quote(row.plan_id, row.extra_controllers, row.handover ?? "self", pickFromLines(row.games));
+  await assertAvailable(db, await db.settings(), row.start_at, row.end_at, row.id);
+  row = await db.update(row.id, {
+    status: "payment_pending", order_created_at: new Date().toISOString(),
+    rent_inr: q.rent, addons_inr: q.addons, delivery_fee_inr: q.delivery, deposit_inr: q.deposit, total_inr: q.total,
+  });
+  return { ...upiDetails(row), booking: publicView(row) };
+}
+
+function upiDetails(row: Booking) {
+  const amount = Number(row.total_inr);
+  const link = `upi://pay?pa=${encodeURIComponent(UPI.id)}&pn=${encodeURIComponent(UPI.payee)}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent("PS5 rental " + row.ref)}`;
+  return { amount, upi_id: UPI.id, payee: UPI.payee, qr: UPI.qr, upi_link: link, hold_minutes: PAY_HOLD_MINUTES, proof_hold_hours: PROOF_HOLD_HOURS };
+}
+
+async function submitPaymentAction(b: any, deps: Deps) {
+  const { db } = deps;
+  if (payMode(deps) !== "upi") throw new UserError("Please use the online payment button.");
+  let row = await load(b, db);
+  if (row.status === "paid" || row.status === "active") return publicView(row);
+  if (!["verified", "payment_pending", "payment_submitted"].includes(row.status)) throw new UserError("Please finish the ID check first.");
+  const shot = jpegFrom(b.screenshot, "payment screenshot");
+  if (!shot) throw new UserError("Add a screenshot of your UPI payment.");
+  const q = quote(row.plan_id, row.extra_controllers, row.handover ?? "self", pickFromLines(row.games));
+  if (row.status !== "payment_submitted") await assertAvailable(db, await db.settings(), row.start_at, row.end_at, row.id);
+  const path = `${row.ref}/payment.jpg`;
+  await db.uploadDoc(path, shot, "image/jpeg");
+  row = await db.update(row.id, {
+    status: "payment_submitted", payment_proof_path: path, payment_submitted_at: new Date().toISOString(),
+    rent_inr: q.rent, addons_inr: q.addons, delivery_fee_inr: q.delivery, deposit_inr: q.deposit, total_inr: q.total,
+  });
+  return publicView(row);
+}
+
 async function createOrderAction(b: any, deps: Deps) {
+  if (payMode(deps) === "upi") throw new UserError("Please pay by UPI using the QR code.");
   const { db, razorpay } = deps;
   let row = await load(b, db);
   if (row.status === "paid" || row.status === "active") throw new UserError("This booking is already paid.");
@@ -308,7 +363,8 @@ function publicView(row: Booking) {
     games: (row.games ?? []).map((l: any) => ({ name: l.name, kind: l.kind, price: l.price })),
     start_at: row.start_at, end_at: row.end_at,
     name: row.id_name || row.customer_name, phone: row.phone,
-    id_verified: ["verified", "payment_pending", "paid", "active", "returned"].includes(row.status),
+    id_verified: ["verified", "payment_pending", "payment_submitted", "paid", "active", "returned"].includes(row.status),
+    payment_submitted: row.status === "payment_submitted",
     handover: row.handover ?? "self", delivery: row.delivery_fee_inr ?? 0,
     rent: row.rent_inr, addons: row.addons_inr, deposit: row.deposit_inr, total: row.total_inr,
     paid: row.status === "paid" || row.status === "active",
