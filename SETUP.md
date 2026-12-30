@@ -132,3 +132,18 @@ The booking then shows status **`payment_submitted`** and the PS5 is held for **
    and put the amount in `deposit_refunded_inr`.
 
 To switch back to Razorpay later, add the Supabase secret `PAYMENT_MODE` = `razorpay` (and live keys).
+
+## Instagram DM bot (`ig-bot`)
+
+Replies to **PS5 rental** enquiries with the booking link; café / unclear messages are left for the team.
+How it decides: `supabase/functions/_shared/igIntent.ts` (English, Hinglish, Hindi/Marathi words; anyone who
+opened the chat from the rental ad counts as rental). Max one bot reply per person per day, and it stays out of a
+chat for 6 hours after a team member replies there.
+
+- Log of every message and what the bot did: Supabase → Table Editor → **`ig_bot_recent`**.
+- Turn the bot off: Edge Function secret `IG_BOT_ENABLED` = `false`.
+- Webhook URL (Meta app → Instagram → Webhooks): `https://ipintcyoncyxthwvhrwi.supabase.co/functions/v1/ig-bot`, field **messages**.
+- Secrets: `IG_ACCESS_TOKEN` (Instagram user token from the Meta app, renewed weekly by the bot and stored in
+  `ig_bot_config`), `IG_APP_SECRET` (Instagram app secret), `IG_VERIFY_TOKEN` (any phrase, same as in Meta),
+  `IG_ACCOUNT_ID` (optional), `IG_RENTAL_AD_IDS` (comma-separated ad IDs of rental ads).
+- Backup inbox check every 2 minutes: run `012_ig_bot_poll.sql` once the token is saved.

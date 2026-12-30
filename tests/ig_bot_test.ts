@@ -1,0 +1,101 @@
+import { ok as assert, deepStrictEqual as assertEquals } from "node:assert";
+import { handleDm, handleEcho, maybeRefreshToken, parseWebhook, pollInbox, verifySignature, type BotStore } from "../supabase/functions/_shared/igBot.ts";
+import { hmacSha256Hex } from "../supabase/functions/_shared/crypto.ts";
+
+function memStore() {
+  const log: Record<string, any>[] = [], contacts = new Map<string, any>(), cfg = new Map<string, string>();
+  const store: BotStore = {
+    async seen(mid) { return log.some((r) => r.mid === mid); },
+    async log(row) { log.push(row); },
+    async contact(id) { return contacts.get(id) ?? null; },
+    async touch(id, p) { contacts.set(id, { ...(contacts.get(id) ?? {}), ...p }); },
+    async isOwnSend(mid) { return log.some((r) => r.reply_mid === mid); },
+    async cronKey() { return "k"; },
+    async getConfig(k) { return cfg.get(k) ?? null; },
+    async setConfig(k, v) { cfg.set(k, v); },
+  };
+  return { store, log, contacts, cfg };
+}
+const ENV: Record<string, string> = { IG_RENTAL_AD_IDS: "120250048107690177" };
+function bot(now = Date.now()) {
+  const m = memStore(), sent: { to: string; text: string }[] = [];
+  let n = 0;
+  const deps = { env: (k: string) => ENV[k], store: m.store, now: () => now,
+    send: async (to: string, text: string) => { sent.push({ to, text }); return { mid: `bot-${++n}` }; } };
+  return { ...m, sent, deps };
+}
+const dm = (mid: string, text: string, extra: Record<string, unknown> = {}) =>
+  ({ mid, sender: "u1", text, at: Date.now(), via: "webhook" as const, ...extra });
+
+Deno.test("replies to rental enquiries with the booking link, leaves café ones", async () => {
+  const b = bot();
+  assertEquals(await handleDm(dm("m1", "What are your timings?"), b.deps), "left_for_team");
+  assertEquals(await handleDm(dm("m2", "ps5 rent pe milega 3 din ke liye?", { sender: "u2" }), b.deps), "replied");
+  assertEquals(b.sent.length, 1); assert(b.sent[0].text.includes("https://gamingrental.wagmitribe.xyz"));
+  assertEquals(b.sent[0].to, "u2");
+  // mixed question: rental reply + "team will reply"
+  assertEquals(await handleDm(dm("m3", "cafe timings? and do you rent ps5 for home?", { sender: "u3" }), b.deps), "replied");
+  assert(b.sent[1].text.includes("our team will reply"));
+  // unclear "Hi" left alone, unless they came from the rental ad
+  assertEquals(await handleDm(dm("m4", "Hi", { sender: "u4" }), b.deps), "left_for_team");
+  assertEquals(await handleDm(dm("m5", "Hi", { sender: "u5", adId: "120250048107690177" }), b.deps), "replied");
+  // logged with intent
+  assertEquals(b.log.find((r) => r.mid === "m1")?.intent, "cafe");
+});
+
+Deno.test("once a day per person, no duplicates, quiet when the team is chatting", async () => {
+  const b = bot();
+  assertEquals(await handleDm(dm("a1", "rent ps5 for a week"), b.deps), "replied");
+  assertEquals(await handleDm(dm("a1", "rent ps5 for a week"), b.deps), "duplicate");
+  assertEquals(await handleDm(dm("a2", "monthly rent kitna?"), b.deps), "skipped_already_replied_today");
+  assertEquals(b.sent.length, 1);
+  // Bot's own echo doesn't count as the team; a staff reply does
+  await handleEcho("u9", "bot-1", Date.now(), b.deps); assertEquals(b.contacts.get("u9"), undefined);
+  await handleEcho("u9", "staff-1", Date.now(), b.deps);
+  assertEquals(await handleDm(dm("a3", "ps5 rent please", { sender: "u9" }), b.deps), "skipped_team_is_chatting");
+  // Old messages (bot was down) are not answered late
+  assertEquals(await handleDm(dm("a4", "rent ps5", { sender: "u8", at: Date.now() - 5 * 3600_000 }), b.deps), "skipped_old");
+  // Switch off with IG_BOT_ENABLED=false
+  ENV.IG_BOT_ENABLED = "false";
+  assertEquals(await handleDm(dm("a5", "rent ps5", { sender: "u7" }), b.deps), "skipped_bot_off");
+  delete ENV.IG_BOT_ENABLED;
+});
+
+Deno.test("webhook: signature checked, messages/echoes/ad referral parsed", async () => {
+  const body = { object: "instagram", entry: [{ id: "OWN", messaging: [
+    { sender: { id: "c1" }, recipient: { id: "OWN" }, timestamp: 1, message: { mid: "x1", text: "price?", referral: { ad_id: "120250048107690177", source: "ADS" } } },
+    { sender: { id: "OWN" }, recipient: { id: "c1" }, timestamp: 2, message: { mid: "x2", text: "hello", is_echo: true } },
+  ] }] };
+  const raw = JSON.stringify(body);
+  assert(await verifySignature(raw, "sha256=" + await hmacSha256Hex("appsecret", raw), "appsecret"));
+  assert(!(await verifySignature(raw, "sha256=" + "0".repeat(64), "appsecret")));
+  assert(!(await verifySignature(raw, null, "appsecret")));
+  const p = parseWebhook(body, "OWN");
+  assertEquals(p.dms.length, 1); assertEquals(p.dms[0].adId, "120250048107690177"); assertEquals(p.dms[0].sender, "c1");
+  assertEquals(p.echoes, [{ recipient: "c1", mid: "x2", at: 2 }]);
+});
+
+Deno.test("poll: reads recent inbox messages, splits customer vs own", async () => {
+  const now = new Date().toISOString();
+  const fake = (async (url: string) => {
+    if (url.includes("/me?")) return Response.json({ user_id: "OWN", username: "wagmigaming" });
+    return Response.json({ data: [{ messages: { data: [
+      { id: "p2", created_time: now, from: { id: "OWN" }, to: { data: [{ id: "c1" }] }, message: "reply" },
+      { id: "p1", created_time: now, from: { id: "c1" }, to: { data: [{ id: "OWN" }] }, message: "ps5 rent?" },
+      { id: "p0", created_time: "2020-01-01T00:00:00Z", from: { id: "c1" }, message: "old" },
+    ] } }] });
+  }) as typeof fetch;
+  const r = await pollInbox("t", fake);
+  assertEquals(r.dms.map((d) => d.mid), ["p1"]); assertEquals(r.echoes.map((e) => e.mid), ["p2"]);
+});
+
+Deno.test("token renews about weekly and is kept in config", async () => {
+  const m = memStore();
+  let calls = 0;
+  const fake = (async () => { calls++; return Response.json({ access_token: "NEW" + calls, expires_in: 5184000 }); }) as typeof fetch;
+  const env = (k: string) => k === "IG_ACCESS_TOKEN" ? "OLD" : undefined;
+  assertEquals(await maybeRefreshToken(env, m.store, fake, 1_000_000_000_000), "refreshed");
+  assertEquals(m.cfg.get("ig_token"), "NEW1");
+  assertEquals(await maybeRefreshToken(env, m.store, fake, 1_000_000_000_000 + 3600_000), "fresh");
+  assertEquals(calls, 1);
+});

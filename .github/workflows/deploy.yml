@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
         with: { deno-version: v2.x }
-      - run: deno test -A tests/flow_test.ts
+      - run: deno test -A tests/flow_test.ts tests/ig_intent_test.ts tests/ig_bot_test.ts
 
   api:
     needs: test
@@ -37,6 +37,7 @@ jobs:
         run: |
           supabase functions deploy rental --remote="${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt --yes
           supabase functions deploy razorpay-webhook --remote="${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt --yes
+          supabase functions deploy ig-bot --remote="${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt --yes
 
   page:
     needs: test
