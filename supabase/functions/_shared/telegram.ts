@@ -105,7 +105,9 @@ export function mailLine(r: string | undefined, b: Row): string {
   return "";
 }
 
-export async function handleTgUpdate(u: any, deps: { tg: TgApi; chatId?: string; store: TgStore; now?: () => Date; mail?: Mailer }): Promise<string> {
+type WaSend = (row: Row, kind: "confirmed") => Promise<string>;
+
+export async function handleTgUpdate(u: any, deps: { tg: TgApi; chatId?: string; store: TgStore; now?: () => Date; mail?: Mailer; wa?: WaSend }): Promise<string> {
   const { tg, store } = deps;
   const msg = u?.message;
   if (msg && /^\/(id|start)\b/.test(String(msg.text ?? ""))) {
@@ -134,8 +136,11 @@ export async function handleTgUpdate(u: any, deps: { tg: TgApi; chatId?: string;
     if (b.status === "cancelled") { await answer("This booking was cancelled."); return "was_cancelled"; }
     const row = await store.update(ref, { status: "paid", paid_at: new Date().toISOString(), staff_notes: `Paid confirmed on Telegram by ${who}` });
     const sent = deps.mail ? await deps.mail(row, "confirmed").catch(() => "failed") : undefined;
-    await editText(bookingCaption(row, "✅ <b>PS5 booking confirmed</b>") + `\n\n✅ <b>Marked PAID</b> by ${esc(who)} · ${esc(when)}` + mailLine(sent, row),
-      { inline_keyboard: [[{ text: "💬 Send confirmation on WhatsApp", url: whatsappConfirmLink(row) }]] });
+    const wa = deps.wa ? await deps.wa(row, "confirmed").catch(() => "failed") : undefined;
+    if (wa === "sent") await store.update(ref, { wa_confirmed_at: new Date().toISOString() }).catch(() => {});
+    const waLine = wa === "sent" ? "\n💬 WhatsApp confirmation sent" : wa === "failed" || wa === "no_phone" ? "\n⚠️ WhatsApp didn't send: tap the button below" : "";
+    await editText(bookingCaption(row, "✅ <b>PS5 booking confirmed</b>") + `\n\n✅ <b>Marked PAID</b> by ${esc(who)} · ${esc(when)}` + mailLine(sent, row) + waLine,
+      wa === "sent" ? { inline_keyboard: [] } : { inline_keyboard: [[{ text: "💬 Send confirmation on WhatsApp", url: whatsappConfirmLink(row) }]] });
     await answer("Marked paid ✅");
     return "paid";
   }

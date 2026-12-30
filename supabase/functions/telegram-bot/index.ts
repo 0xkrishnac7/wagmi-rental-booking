@@ -8,6 +8,7 @@ import { serverKey } from "../_shared/db.ts";
 import { safeEqual } from "../_shared/crypto.ts";
 import { bookingCaption, handleTgUpdate, mainKeyboard, sendReminder, tgApi } from "../_shared/telegram.ts";
 import { customerMailer, GMAIL_DEFAULT } from "../_shared/mailer.ts";
+import { reminderAt, waSender } from "../_shared/whatsapp.ts";
 
 // Sample booking for a test alert (?test=1). Its buttons work but change nothing in the database.
 const TEST_REF = "WG-TEST1";
@@ -48,6 +49,20 @@ Deno.serve(async (req) => {
         const me = await tg.call("getMe", {});
         return Response.json({ ok: true, bot: me.username });
       }
+      if (url.searchParams.get("reminders")) {
+        // WhatsApp return reminders (paid rentals whose reminder time has come and that haven't ended)
+        const waSend = waSender(env);
+        if (waSend) {
+          const nowIso = new Date().toISOString();
+          const { data: due } = await sb.from("rental_bookings").select("*").in("status", ["paid", "active"])
+            .is("wa_reminded_at", null).gt("end_at", nowIso).lt("start_at", nowIso).limit(50);
+          for (const b of due ?? []) {
+            if (reminderAt(b).getTime() > Date.now()) continue;
+            const r = await waSend(b, "reminder");
+            if (r === "sent" || r === "no_phone") await sb.from("rental_bookings").update({ wa_reminded_at: nowIso }).eq("id", b.id);
+          }
+        }
+      }
       const chatId = env("TELEGRAM_CHAT_ID");
       if (!chatId) return Response.json({ reminded: 0 });
       if (url.searchParams.get("test")) {
@@ -79,7 +94,9 @@ Deno.serve(async (req) => {
     const mailer = customerMailer(env);
     // The sample test booking never emails anyone
     const mail = mailer && (async (row: Record<string, any>, kind: "confirmed" | "cancelled") => row.ref === TEST_REF ? "off" : mailer(row, kind));
-    await handleTgUpdate(await req.json(), { tg, chatId: env("TELEGRAM_CHAT_ID"), store, mail: mail || undefined });
+    const waSend = waSender(env);
+    const wa = waSend && (async (row: Record<string, any>, kind: "confirmed") => row.ref === TEST_REF ? "off" : waSend(row, kind));
+    await handleTgUpdate(await req.json(), { tg, chatId: env("TELEGRAM_CHAT_ID"), store, mail: mail || undefined, wa: wa || undefined });
     return new Response("ok");
   } catch (e) {
     console.error("telegram-bot", e);

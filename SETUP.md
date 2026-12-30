@@ -176,3 +176,15 @@ Setup (once): turn on 2-Step Verification for wagmigaminglounge@gmail.com, creat
 at https://myaccount.google.com/apppasswords, and save it in Supabase → Edge Functions → Secrets as
 `GMAIL_APP_PASSWORD`. Without it, no emails are sent (everything else works as before).
 If the Gmail password is ever changed, Google cancels app passwords: make a new one and replace the secret.
+
+## Automatic WhatsApp messages (Cloud API)
+
+From WAGMI's WhatsApp number, two pre-approved "utility" templates (about ₹0.12 + GST each):
+- `ps5_booking_confirmed`: sent when the team taps **Mark paid** in Telegram. The Telegram message then says
+  "💬 WhatsApp confirmation sent" (if it failed, the manual WhatsApp button is still there).
+- `ps5_return_reminder`: sent before the return time: when 30% of the rental is left on 12 Hours and 24 Hours,
+  1 day before on 3 Days, 1 Week and 1 Month. Checked every 10 minutes by the existing reminder job.
+
+The template wording is in `supabase/functions/_shared/whatsapp.ts` (WA_TEMPLATES): if you change it there,
+change the template in WhatsApp Manager too (it needs Meta's approval again).
+Secrets: `WA_TOKEN` (permanent system-user token) and `WA_PHONE_ID` (Phone number ID). Without them nothing is sent.
