@@ -117,7 +117,6 @@ const graph = (m: Mode) => m === "instagram" ? "https://graph.instagram.com/v23.
 
 /** Access token: the auto-renewed one saved in ig_bot_config, else the IG_ACCESS_TOKEN secret. */
 export async function igToken(env: Env, store: BotStore): Promise<string> {
-  if (igMode(env) === "unified") return env("IG_ACCESS_TOKEN") || "";
   return (await store.getConfig("ig_token").catch(() => null)) || env("IG_ACCESS_TOKEN") || "";
 }
 
@@ -149,6 +148,44 @@ export async function maybeRefreshToken(env: Env, store: BotStore, fetcher: type
   await store.setConfig("ig_token", j.access_token);
   await store.setConfig("ig_token_refreshed_at", String(now));
   return "refreshed";
+}
+
+// ---------- connecting the account (Unified login) ----------
+// /ig-bot/connect sends the owner to Meta's login; Meta sends them back to /ig-bot/callback with a
+// code, which we swap for the token and keep in ig_bot_config. Nobody copies the token by hand.
+// Only the expected Instagram account (IG_ACCOUNT_ID) is accepted, so a stranger can't swap it.
+
+export const IG_APP_ID_DEFAULT = "1171747801930097";      // public Meta app id (WAGMI DM Bot)
+export const IG_CONFIG_ID_DEFAULT = "1687408150092463";   // public login configuration id
+export const IG_ACCOUNT_DEFAULT = "17841423569802680";    // @wagmigaming
+
+export function connectUrl(env: Env, redirectUri: string, state: string) {
+  const q = new URLSearchParams({
+    client_id: env("IG_APP_ID") || IG_APP_ID_DEFAULT,
+    config_id: env("IG_CONFIG_ID") || IG_CONFIG_ID_DEFAULT,
+    redirect_uri: redirectUri, response_type: "code", state,
+  });
+  return `https://www.facebook.com/v23.0/dialog/oauth?${q}`;
+}
+
+export async function finishConnect(env: Env, store: BotStore, code: string, redirectUri: string, fetcher: typeof fetch = fetch) {
+  const q = new URLSearchParams({
+    client_id: env("IG_APP_ID") || IG_APP_ID_DEFAULT,
+    client_secret: env("IG_APP_SECRET") ?? "",
+    redirect_uri: redirectUri, code,
+  });
+  const r = await fetcher(`https://graph.facebook.com/v23.0/oauth/access_token?${q}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(`token ${r.status}: ${j?.error?.message ?? "no token"}`);
+  const a = await fetcher(`https://graph.facebook.com/v23.0/me/assigned_instagram_accounts?fields=id,username`, { headers: { Authorization: `Bearer ${j.access_token}` } });
+  const aj = await a.json().catch(() => ({}));
+  const want = env("IG_ACCOUNT_ID") || IG_ACCOUNT_DEFAULT;
+  const acc = (aj.data ?? []).find((x: any) => String(x.id) === want);
+  if (!acc) throw new Error("this login didn't share the WAGMI Instagram account");
+  await store.setConfig("ig_token", j.access_token);
+  await store.setConfig("ig_account_id", want);
+  if (acc.username) await store.setConfig("ig_username", String(acc.username));
+  return await subscribeAccount(env, store, fetcher);
 }
 
 /** Unified setup only: ask Meta to send this account's DMs to our webhook. */

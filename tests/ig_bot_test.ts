@@ -1,5 +1,5 @@
 import { ok as assert, deepStrictEqual as assertEquals } from "node:assert";
-import { handleDm, handleEcho, igSender, maybeRefreshToken, parseWebhook, pollInbox, subscribeAccount, verifySignature, type BotStore } from "../supabase/functions/_shared/igBot.ts";
+import { connectUrl, finishConnect, handleDm, handleEcho, igSender, maybeRefreshToken, parseWebhook, pollInbox, subscribeAccount, verifySignature, type BotStore } from "../supabase/functions/_shared/igBot.ts";
 import { hmacSha256Hex } from "../supabase/functions/_shared/crypto.ts";
 
 function memStore() {
@@ -127,4 +127,29 @@ Deno.test("instagram-login token renews about weekly and is kept in config", asy
   assertEquals(m.cfg.get("ig_token"), "NEW1");
   assertEquals(await maybeRefreshToken(env, m.store, fake, 1_000_000_000_000 + 3600_000), "fresh");
   assertEquals(calls, 1);
+});
+
+Deno.test("connect: swaps the code for a token, keeps it, accepts only the WAGMI account", async () => {
+  const mk = (accounts: { id: string; username: string }[]) => (async (url: string) => {
+    if (url.includes("/oauth/access_token")) {
+      assert(url.includes("client_secret=SECRET") && url.includes("code=CODE"));
+      return Response.json({ access_token: "SUAT1" });
+    }
+    if (url.includes("assigned_instagram_accounts")) return Response.json({ data: accounts });
+    if (url.includes("/subscribed_apps")) return Response.json({ success: true });
+    return Response.json({}, { status: 404 });
+  }) as typeof fetch;
+  const env = (k: string) => ({ IG_APP_SECRET: "SECRET" } as Record<string, string>)[k];
+  const good = memStore();
+  const r = await finishConnect(env, good.store, "CODE", "https://x/ig-bot/callback", mk([{ id: "17841423569802680", username: "wagmigaming" }]));
+  assertEquals(r, { account: "17841423569802680", username: "wagmigaming", subscribed: true });
+  assertEquals(good.cfg.get("ig_token"), "SUAT1");
+  const bad = memStore();
+  let err = "";
+  await finishConnect(env, bad.store, "CODE", "https://x/ig-bot/callback", mk([{ id: "999", username: "someoneelse" }])).catch((e) => err = e.message);
+  assert(err.includes("WAGMI"));
+  assertEquals(bad.cfg.get("ig_token"), undefined);
+  const u = new URL(connectUrl(env, "https://x/ig-bot/callback", "S1"));
+  assertEquals(u.searchParams.get("config_id"), "1687408150092463");
+  assertEquals(u.searchParams.get("state"), "S1");
 });
