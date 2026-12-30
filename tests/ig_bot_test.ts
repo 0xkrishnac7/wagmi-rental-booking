@@ -1,5 +1,5 @@
 import { ok as assert, deepStrictEqual as assertEquals } from "node:assert";
-import { handleDm, handleEcho, maybeRefreshToken, parseWebhook, pollInbox, verifySignature, type BotStore } from "../supabase/functions/_shared/igBot.ts";
+import { handleDm, handleEcho, igSender, maybeRefreshToken, parseWebhook, pollInbox, subscribeAccount, verifySignature, type BotStore } from "../supabase/functions/_shared/igBot.ts";
 import { hmacSha256Hex } from "../supabase/functions/_shared/crypto.ts";
 
 function memStore() {
@@ -75,25 +75,54 @@ Deno.test("webhook: signature checked, messages/echoes/ad referral parsed", asyn
   assertEquals(p.echoes, [{ recipient: "c1", mid: "x2", at: 2 }]);
 });
 
-Deno.test("poll: reads recent inbox messages, splits customer vs own", async () => {
+Deno.test("unified login: finds the account, polls, sends and subscribes on graph.facebook.com", async () => {
+  const now = new Date().toISOString();
+  const calls: string[] = [];
+  const fake = (async (url: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${url}`);
+    if (url.includes("/me/assigned_instagram_accounts")) return Response.json({ data: [{ id: "IG1", username: "wagmigaming" }] });
+    if (url.includes("/subscribed_apps")) return Response.json({ success: true });
+    if (url.endsWith("/messages")) return Response.json({ recipient_id: "c1", message_id: "sent1" });
+    return Response.json({ data: [{ messages: { data: [
+      { id: "p2", created_time: now, from: { id: "IG1" }, to: { data: [{ id: "c1" }] }, message: "reply" },
+      { id: "p1", created_time: now, from: { id: "c1" }, to: { data: [{ id: "IG1" }] }, message: "ps5 rent?" },
+      { id: "p0", created_time: "2020-01-01T00:00:00Z", from: { id: "c1" }, message: "old" },
+    ] } }] });
+  }) as typeof fetch;
+  const m = memStore();
+  const env = (k: string) => k === "IG_ACCESS_TOKEN" ? "SUAT" : undefined;
+  const r = await pollInbox(env, m.store, fake);
+  assertEquals(r.dms.map((d) => d.mid), ["p1"]); assertEquals(r.echoes.map((e) => e.mid), ["p2"]);
+  assertEquals(m.cfg.get("ig_account_id"), "IG1");
+  assertEquals((await igSender(env, m.store, fake)("c1", "hi")).mid, "sent1");
+  assertEquals(await subscribeAccount(env, m.store, fake), { account: "IG1", username: "wagmigaming", subscribed: true });
+  assert(calls.every((c) => c.includes("https://graph.facebook.com/")));
+  assert(calls.some((c) => c === "POST https://graph.facebook.com/v23.0/IG1/messages"));
+  assert(calls.some((c) => c.startsWith("GET https://graph.facebook.com/v23.0/IG1/conversations")));
+  assertEquals(calls.filter((c) => c.includes("assigned_instagram_accounts")).length, 1); // remembered after the first time
+  assertEquals(await maybeRefreshToken(env, m.store, fake), "never_expires");
+});
+
+Deno.test("instagram login (older apps): polls graph.instagram.com/me", async () => {
   const now = new Date().toISOString();
   const fake = (async (url: string) => {
+    assert(url.startsWith("https://graph.instagram.com/"));
     if (url.includes("/me?")) return Response.json({ user_id: "OWN", username: "wagmigaming" });
     return Response.json({ data: [{ messages: { data: [
       { id: "p2", created_time: now, from: { id: "OWN" }, to: { data: [{ id: "c1" }] }, message: "reply" },
       { id: "p1", created_time: now, from: { id: "c1" }, to: { data: [{ id: "OWN" }] }, message: "ps5 rent?" },
-      { id: "p0", created_time: "2020-01-01T00:00:00Z", from: { id: "c1" }, message: "old" },
     ] } }] });
   }) as typeof fetch;
-  const r = await pollInbox("t", fake);
+  const env = (k: string) => ({ IG_LOGIN: "instagram", IG_ACCESS_TOKEN: "t" } as Record<string, string>)[k];
+  const r = await pollInbox(env, memStore().store, fake);
   assertEquals(r.dms.map((d) => d.mid), ["p1"]); assertEquals(r.echoes.map((e) => e.mid), ["p2"]);
 });
 
-Deno.test("token renews about weekly and is kept in config", async () => {
+Deno.test("instagram-login token renews about weekly and is kept in config", async () => {
   const m = memStore();
   let calls = 0;
   const fake = (async () => { calls++; return Response.json({ access_token: "NEW" + calls, expires_in: 5184000 }); }) as typeof fetch;
-  const env = (k: string) => k === "IG_ACCESS_TOKEN" ? "OLD" : undefined;
+  const env = (k: string) => k === "IG_ACCESS_TOKEN" ? "OLD" : k === "IG_LOGIN" ? "instagram" : undefined;
   assertEquals(await maybeRefreshToken(env, m.store, fake, 1_000_000_000_000), "refreshed");
   assertEquals(m.cfg.get("ig_token"), "NEW1");
   assertEquals(await maybeRefreshToken(env, m.store, fake, 1_000_000_000_000 + 3600_000), "fresh");

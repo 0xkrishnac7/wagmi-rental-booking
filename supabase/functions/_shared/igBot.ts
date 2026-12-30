@@ -104,17 +104,43 @@ export function parseWebhook(body: any, ownId?: string): { dms: InboundDm[]; ech
   return { dms, echoes };
 }
 
-// ---------- Instagram API (Instagram API with Instagram Login) ----------
+// ---------- Instagram API ----------
+// Two Meta setups are supported:
+//  - "unified" (default; new Meta apps only offer this): a never-expiring business token,
+//    calls go to graph.facebook.com/<IG account id>/…
+//  - "instagram" (older apps, set IG_LOGIN=instagram): an Instagram user token that must be
+//    renewed, calls go to graph.instagram.com/me/…
 
-const GRAPH = "https://graph.instagram.com/v23.0";
+type Mode = "unified" | "instagram";
+export const igMode = (env: Env): Mode => (env("IG_LOGIN") === "instagram" ? "instagram" : "unified");
+const graph = (m: Mode) => m === "instagram" ? "https://graph.instagram.com/v23.0" : "https://graph.facebook.com/v23.0";
 
 /** Access token: the auto-renewed one saved in ig_bot_config, else the IG_ACCESS_TOKEN secret. */
 export async function igToken(env: Env, store: BotStore): Promise<string> {
+  if (igMode(env) === "unified") return env("IG_ACCESS_TOKEN") || "";
   return (await store.getConfig("ig_token").catch(() => null)) || env("IG_ACCESS_TOKEN") || "";
 }
 
-/** Long-lived Instagram tokens last 60 days: renew about weekly and keep the new one in ig_bot_config. */
+/** The Instagram account's id: IG_ACCOUNT_ID, else found once with the token and remembered. */
+export async function igAccountId(env: Env, store: BotStore, fetcher: typeof fetch = fetch): Promise<string> {
+  const fixed = env("IG_ACCOUNT_ID"); if (fixed) return fixed;
+  const saved = await store.getConfig("ig_account_id").catch(() => null); if (saved) return saved;
+  const mode = igMode(env), token = await igToken(env, store);
+  const url = mode === "unified" ? `${graph(mode)}/me/assigned_instagram_accounts?fields=id,username` : `${graph(mode)}/me?fields=user_id,username`;
+  const r = await fetcher(url, { headers: { Authorization: `Bearer ${token}` } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`account ${r.status}: ${j?.error?.message ?? "error"}`);
+  const acc = mode === "unified" ? j.data?.[0] : j;
+  const id = String(acc?.user_id ?? acc?.id ?? "");
+  if (!id) throw new Error("no Instagram account on this token");
+  await store.setConfig("ig_account_id", id);
+  if (acc?.username) await store.setConfig("ig_username", String(acc.username));
+  return id;
+}
+
+/** Instagram-login tokens last 60 days: renew about weekly. Unified tokens never expire. */
 export async function maybeRefreshToken(env: Env, store: BotStore, fetcher: typeof fetch = fetch, now = Date.now()) {
+  if (igMode(env) === "unified") return "never_expires";
   const last = Number(await store.getConfig("ig_token_refreshed_at") ?? 0);
   if (now - last < 7 * 24 * 3600_000) return "fresh";
   const r = await fetcher(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(await igToken(env, store))}`);
@@ -125,9 +151,24 @@ export async function maybeRefreshToken(env: Env, store: BotStore, fetcher: type
   return "refreshed";
 }
 
+/** Unified setup only: ask Meta to send this account's DMs to our webhook. */
+export async function subscribeAccount(env: Env, store: BotStore, fetcher: typeof fetch = fetch) {
+  const mode = igMode(env);
+  const id = await igAccountId(env, store, fetcher);
+  const who = mode === "unified" ? id : "me";
+  const r = await fetcher(`${graph(mode)}/${who}/subscribed_apps?subscribed_fields=messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${await igToken(env, store)}` },
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`subscribe ${r.status}: ${j?.error?.message ?? "error"}`);
+  return { account: id, username: await store.getConfig("ig_username").catch(() => null), subscribed: !!j.success };
+}
+
 export function igSender(env: Env, store: BotStore, fetcher: typeof fetch = fetch) {
   return async (recipient: string, text: string) => {
-    const r = await fetcher(`${GRAPH}/me/messages`, {
+    const mode = igMode(env);
+    const who = mode === "unified" ? await igAccountId(env, store, fetcher) : "me";
+    const r = await fetcher(`${graph(mode)}/${who}/messages`, {
       method: "POST",
       headers: { "Authorization": `Bearer ${await igToken(env, store)}`, "Content-Type": "application/json" },
       body: JSON.stringify({ recipient: { id: recipient }, message: { text } }),
@@ -139,10 +180,11 @@ export function igSender(env: Env, store: BotStore, fetcher: typeof fetch = fetc
 }
 
 /** Backup: recent messages from the inbox (for when Meta doesn't deliver the webhook). */
-export async function pollInbox(token: string, fetcher: typeof fetch = fetch): Promise<{ dms: InboundDm[]; echoes: { recipient: string; mid: string; at: number }[] }> {
-  const me = await (await fetcher(`${GRAPH}/me?fields=user_id,username`, { headers: { Authorization: `Bearer ${token}` } })).json();
-  const ownId = String(me.user_id ?? me.id ?? "");
-  const url = `${GRAPH}/me/conversations?platform=instagram&limit=25&fields=updated_time,messages.limit(5){id,created_time,from,to,message}`;
+export async function pollInbox(env: Env, store: BotStore, fetcher: typeof fetch = fetch): Promise<{ dms: InboundDm[]; echoes: { recipient: string; mid: string; at: number }[] }> {
+  const mode = igMode(env), token = await igToken(env, store);
+  const ownId = await igAccountId(env, store, fetcher);
+  const who = mode === "unified" ? ownId : "me";
+  const url = `${graph(mode)}/${who}/conversations?platform=instagram&limit=25&fields=updated_time,messages.limit(5){id,created_time,from,to,message}`;
   const r = await fetcher(url, { headers: { Authorization: `Bearer ${token}` } });
   const j = await r.json();
   if (!r.ok) throw new Error(`poll ${r.status}: ${j?.error?.message ?? "error"}`);

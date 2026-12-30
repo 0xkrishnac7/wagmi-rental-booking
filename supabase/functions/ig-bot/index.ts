@@ -2,7 +2,8 @@
 //   GET  ?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…   → Meta's webhook verification
 //   POST (from Meta, signed with the app secret)                     → new DMs: reply to rental enquiries
 //   POST ?poll=1 with header x-bot-key (key kept in ig_bot_config)  → backup: check the inbox (pg_cron, every 2 min)
-import { handleDm, handleEcho, igSender, igToken, maybeRefreshToken, parseWebhook, pollInbox, supabaseBotStore, verifySignature } from "../_shared/igBot.ts";
+//   POST ?setup=1 with header x-bot-key                             → find the account and subscribe it to DM webhooks
+import { handleDm, handleEcho, igAccountId, igSender, maybeRefreshToken, parseWebhook, pollInbox, subscribeAccount, supabaseBotStore, verifySignature } from "../_shared/igBot.ts";
 import { safeEqual } from "../_shared/crypto.ts";
 
 const env = (k: string) => Deno.env.get(k);
@@ -19,11 +20,12 @@ Deno.serve(async (req) => {
   const store = supabaseBotStore(env);
   const deps = { env, store, send: igSender(env, store) };
   try {
-    if (url.searchParams.get("poll")) {
+    if (url.searchParams.get("poll") || url.searchParams.get("setup")) {
       const key = await deps.store.cronKey();
       if (!key || !safeEqual(req.headers.get("x-bot-key") ?? "", key)) return new Response("Forbidden", { status: 403 });
+      if (url.searchParams.get("setup")) return Response.json(await subscribeAccount(env, store));
       const refresh = await maybeRefreshToken(env, store);
-      const { dms, echoes } = await pollInbox(await igToken(env, store));
+      const { dms, echoes } = await pollInbox(env, store);
       for (const e of echoes) await handleEcho(e.recipient, e.mid, e.at, deps);
       const done: string[] = [];
       for (const m of dms) done.push(await handleDm(m, deps));
@@ -33,7 +35,8 @@ Deno.serve(async (req) => {
     if (!(await verifySignature(raw, req.headers.get("x-hub-signature-256"), env("IG_APP_SECRET")))) {
       return new Response("Bad signature", { status: 401 });
     }
-    const { dms, echoes } = parseWebhook(JSON.parse(raw), env("IG_ACCOUNT_ID"));
+    const ownId = await igAccountId(env, store).catch(() => undefined);
+    const { dms, echoes } = parseWebhook(JSON.parse(raw), ownId);
     for (const e of echoes) await handleEcho(e.recipient, e.mid, e.at, deps);
     for (const m of dms) await handleDm(m, deps);
     return new Response("ok");
