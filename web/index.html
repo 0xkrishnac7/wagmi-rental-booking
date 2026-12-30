@@ -186,6 +186,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   <p class="lede">Rent a PS5 for home from WAGMI Gaming, Undri. Pick a plan, upload your Aadhaar and pay online. <b>Every plan includes a PS5, 2 controllers and 1 game of your choice, free.</b></p>
   <ul class="facts">
     <li><b>Plans</b> from ₹800 for 12 hours to ₹12,000 for a month. Refundable deposit ₹2,000.</li>
+    <li><b>12 Hours is same-day:</b> pick up before 12 PM for the full 12 hours. Whatever time you pick up, return by 12 AM (midnight) that night.</li>
     <li><b>Games:</b> 1 on 12 Hours, up to 2 on 24 Hours and 3 Days, up to 4 on 1 Week and 1 Month.</li>
     <li><b>Extra controllers</b> from ₹250, up to 2.</li>
     <li><b>Pick-up:</b> collect from WAGMI yourself, or we deliver and collect between 11 AM and 2 PM (₹200 one way, ₹300 both; free on 1 Week and 1 Month; 12 Hours is pick-up only). Can't come? Book a Porter.</li>
@@ -224,6 +225,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
         </div>
         <label class="f">Return by</label>
         <input class="in" id="returnBy" readonly tabindex="-1" aria-live="polite" placeholder="Pick a start date and time">
+        <p class="hint" id="sameDayNote" hidden></p>
       </section>
 
       <!-- STEP 2 -->
@@ -361,8 +363,22 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
   const API = window.WAGMI_API;
   const $ = (id) => document.getElementById(id);
   const inr = (n) => "₹" + Number(n).toLocaleString("en-IN");
+  // 12 Hours is same-day: back by 12 AM (midnight, India time) whatever the pick-up time. Same rule as the server.
+  const rentalEnd = (hours, s) => {
+    const full = new Date(s.getTime() + hours * 3600000);
+    if (hours > state.sameDayMax) return full;
+    const ist = s.getTime() + 330 * 60000, midnight = Math.floor(ist / 86400000 + 1) * 86400000 - 330 * 60000;
+    return new Date(Math.min(full.getTime(), midnight));
+  };
+  const istHour = (d) => Math.floor(((d.getUTCHours() * 60 + d.getUTCMinutes() + 330) % 1440) / 60);
+  // Midnight reads as "Tue, 5 Jan, 12 midnight" (the night of the 5th), not "Wed, 6 Jan, 12:00 am".
+  const fmtEnd = (d) => {
+    const m = (d.getUTCHours() * 60 + d.getUTCMinutes() + 330) % 1440;
+    if (m !== 0) return fmt(d);
+    return new Date(d.getTime() - 60000).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) + ", 12 midnight";
+  };
   const fmt = (d) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", win: { from: 660, to: 840, label: "11 AM to 2 PM" }, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "", proofText: "", proofCheck: null };
+  const state = { plans: [], addons: {}, handover: [], freeFrom: 168, selfOnlyMax: 12, porterNote: "", sameDayMax: 12, sameDayNote: "", win: { from: 660, to: 840, label: "11 AM to 2 PM" }, ho: "self", plan: null, c: 0, g: 0, booking: null, busy: false, qr: null, selfie: null, proof: null, aDocs: [], pendingPdf: null, catalog: { paid: [], free: [] }, gp: { free: "", extra: "", f1: "", f2: "" }, proofRequired: null, addrKey: "", proofText: "", proofCheck: null };
 
   async function call(action, data = {}) {
     const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...data }) });
@@ -458,7 +474,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     const porter = `<span class="porter">🛵 ${esc(state.porterNote)}</span>`;
     const st = startDate();
     const winNote = `We deliver and collect every day, ${esc(state.win.label)}. For other times, pick up and drop yourself.`;
-    const winBad = st && state.ho !== "self" && ((needsWindow(state.ho, "deliver") && !inWin(st)) || (needsWindow(state.ho, "collect") && state.plan && !inWin(new Date(st.getTime() + state.plan.hours * 3600000))));
+    const winBad = st && state.ho !== "self" && ((needsWindow(state.ho, "deliver") && !inWin(st)) || (needsWindow(state.ho, "collect") && state.plan && !inWin(rentalEnd(state.plan.hours, st))));
     const warn = winBad ? `<span class="warnline">⚠ Your time is outside ${esc(state.win.label)}. Pick a time in that window, or choose self pick-up.</span><br>` : "";
     const fees = winNote + "<br>" + (deliveryFree()
       ? '<span class="free">Free delivery and collection on 1 Week and 1 Month plans.</span>'
@@ -549,9 +565,17 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     const s = b ? new Date(b.start_at) : startDate();
     const planLabel = b ? b.plan.label : state.plan?.label;
     const hours = b ? null : state.plan?.hours;
-    const e = b ? new Date(b.end_at) : (s && hours ? new Date(s.getTime() + hours * 3600000) : null);
-    $("returnBy").value = e ? fmt(e) : "";
-    $("tWhen").textContent = s && e ? `${fmt(s)} → ${fmt(e)}` : "Pick a plan and start time";
+    const e = b ? new Date(b.end_at) : (s && hours ? rentalEnd(hours, s) : null);
+    $("returnBy").value = e ? fmtEnd(e) : "";
+    const sameDay = !b && !!state.plan && state.plan.hours <= state.sameDayMax;
+    $("sameDayNote").hidden = !sameDay;
+    if (sameDay) {
+      const late = s && istHour(s) >= 12;
+      $("sameDayNote").innerHTML = late
+        ? `⚠️ <b>12 Hours is a same-day rental.</b> Pick-up is after 12 PM, so you get the PS5 until <b>12 AM (midnight) tonight</b>, not a full 12 hours. Same price. For the full 12 hours, pick up before 12 PM.`
+        : `🕛 ${esc(state.sameDayNote || "12 Hours is a same-day rental. Pick up before 12 PM to get the full 12 hours. Whatever time you pick up, the PS5 must be returned by 12 AM (midnight) the same night.")}`;
+    }
+    $("tWhen").textContent = s && e ? `${fmt(s)} → ${fmtEnd(e)}` : "Pick a plan and start time";
     $("tPlan").textContent = planLabel ? `${planLabel} rent` : "Plan";
     $("tRent").textContent = q ? inr(q.rent) : "–";
     $("tAddRow").hidden = !(q && q.add);
@@ -693,7 +717,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (!s) return "start date and time";
     if (s.getTime() < Date.now() + 60 * 60000) return "a start time at least 1 hour from now";
     if (needsWindow(state.ho, "deliver") && !inWin(s)) return "a delivery time between 11 AM and 2 PM, or choose self pick-up";
-    if (needsWindow(state.ho, "collect") && !inWin(new Date(s.getTime() + state.plan.hours * 3600000))) return "self drop (we collect only between 11 AM and 2 PM)";
+    if (needsWindow(state.ho, "collect") && !inWin(rentalEnd(state.plan.hours, s))) return "self drop (we collect only between 11 AM and 2 PM)";
     if (!state.gp.free) return "your free game";
     if ($("name").value.trim().length < 2) return "your name";
     if (!/^[6-9]\d{9}$/.test(phoneDigits())) return "your mobile number";
@@ -726,7 +750,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     if (lock && b) {
       const extras = b.extra_controllers ? ` + ${b.extra_controllers} extra controller${b.extra_controllers > 1 ? "s" : ""}` : "";
       const gl = (b.games || []).map((x) => esc(x.name)).join(", ");
-      pk.innerHTML = `<b>${esc(b.plan.label)}</b>${extras}${gl ? `. Games: ${gl}` : ""}. Starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.`;
+      pk.innerHTML = `<b>${esc(b.plan.label)}</b>${extras}${gl ? `. Games: ${gl}` : ""}. Starts ${fmt(new Date(b.start_at))}, ends ${fmtEnd(new Date(b.end_at))}.`;
     }
   }
   function renderBooking() {
@@ -788,7 +812,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     $("done").innerHTML = `<section class="step done-card">
       <h2 style="justify-content:center"><span class="n" style="background:var(--warn);color:#1a0d00">⏳</span>Payment sent for checking</h2>
       <div class="ref">${esc(b.ref)}</div>
-      <p><b>${esc(b.plan.label)}</b> · starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.</p>
+      <p><b>${esc(b.plan.label)}</b> · starts ${fmt(new Date(b.start_at))}, ends ${fmtEnd(new Date(b.end_at))}.</p>
       <p>We've got your payment screenshot for ${inr(amt)}. We'll check it with our bank and confirm your booking on WhatsApp. Your PS5 is held for ${state.upi?.proof_hold_hours ?? 2} hours while we check.</p>
       <a class="btn" href="${wa}" target="_blank" rel="noopener">Tell us on WhatsApp</a>
       <button type="button" class="btn ghost" id="recheck">Check booking status</button>
@@ -805,7 +829,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
     $("done").innerHTML = `<section class="step done-card">
       <h2 style="justify-content:center"><span class="n" style="background:var(--ok);color:#06160c">✓</span>You're booked</h2>
       <div class="ref">${esc(b.ref)}</div>
-      <p><b>${esc(b.plan.label)}</b> · starts ${fmt(new Date(b.start_at))}, ends ${fmt(new Date(b.end_at))}.</p>
+      <p><b>${esc(b.plan.label)}</b> · starts ${fmt(new Date(b.start_at))}, ends ${fmtEnd(new Date(b.end_at))}.</p>
       ${(b.games || []).length ? `<p>Games: ${b.games.map((g) => esc(g.name)).join(", ")}</p>` : ""}
       <p>Paid ${inr(b.total)}, including the ${inr(b.deposit)} refundable deposit. ${b.handover === "deliver" || b.handover === "both"
         ? "We'll deliver to the address you gave and call before we arrive. Keep your Aadhaar handy."
@@ -1126,6 +1150,7 @@ footer{margin-top:40px;font-size:.82rem;color:var(--muted);border-top:1px solid 
       state.plans = p.plans; state.addons = p.addons;
       state.handover = p.handover || []; state.freeFrom = p.free_delivery_from_hours || 168;
       state.selfOnlyMax = p.self_pickup_only_max_hours ?? 12; state.porterNote = p.porter_note || "";
+      state.sameDayMax = p.same_day_max_hours ?? 12; state.sameDayNote = p.same_day_note || "";
       if (p.handover_window) state.win = p.handover_window;
       state.catalog = p.games || { paid: [], free: [] };
       state.payment = p.payment || { mode: "razorpay" };

@@ -93,7 +93,16 @@ with sync_playwright() as p:
         assert "Valorant" not in pg.text_content("#tGames"), pg.text_content("#tGames")
         assert pg.locator("#ho-both").count() == 0 and pg.is_checked("#ho-self")      # 12 Hours: self pick-up only
         assert "Porter" in pg.text_content("#hoHint"), pg.text_content("#hoHint")
+        # 12 Hours is same-day: before noon = full 12 hours; later = back by midnight, with a warning
+        pg.fill("#startTime", "10:00")
+        assert "10:00 pm" in pg.input_value("#returnBy").lower(), pg.input_value("#returnBy")
+        assert pg.is_visible("#sameDayNote") and "before 12 PM" in pg.text_content("#sameDayNote")
+        pg.fill("#startTime", "18:30")
+        assert "12 midnight" in pg.input_value("#returnBy").lower(), pg.input_value("#returnBy")
+        assert "midnight" in pg.text_content("#sameDayNote") and "⚠️" in pg.text_content("#sameDayNote")
+        pg.screenshot(path=f"{OUT}/{name}-12h-sameday.png", full_page=True)
         pg.click("#p-1w")
+        assert pg.is_hidden("#sameDayNote")
         if name == "mobile":
             # Card photos: a PNG of the front and a JPEG of the back, chosen together
             pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/qr_photo.jpg"])

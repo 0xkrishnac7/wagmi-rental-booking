@@ -6,7 +6,7 @@
 //   verify_payment → checks Razorpay's signature and payment, marks the booking paid
 //   upi_start      → (PAYMENT_MODE=upi, the default) holds the PS5 and returns the amount + UPI details
 //   submit_payment → customer uploads their UPI payment screenshot; staff confirm it and set status = paid
-import { ADDONS, FREE_DELIVERY_FROM_HOURS, FREE_GAMES, HANDOVER, HANDOVER_WINDOW, inHandoverWindow, PORTER_NOTE, SELF_PICKUP_ONLY_MAX_HOURS, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
+import { ADDONS, FREE_DELIVERY_FROM_HOURS, rentalEnd, SAME_DAY_MAX_HOURS, SAME_DAY_NOTE, FREE_GAMES, HANDOVER, HANDOVER_WINDOW, inHandoverWindow, PORTER_NOTE, SELF_PICKUP_ONLY_MAX_HOURS, INCLUDED, PAID_GAMES, PLANS, getPlan, quote, UserError } from "./pricing.ts";
 import type { GamePick } from "./pricing.ts";
 import { bookingRef, randomToken, safeEqual } from "./crypto.ts";
 import { ageFrom, Env, Razorpay } from "./providers.ts";
@@ -15,7 +15,7 @@ import { UIDAI_KEYS, type UidaiKey } from "./uidaiKeys.ts";
 import type { Booking, Db } from "./db.ts";
 
 /** Bump when web/terms.html changes, so each booking records the version the customer agreed to. */
-export const TERMS_VERSION = "v7-2026-12-30";
+export const TERMS_VERSION = "v8-2026-12-30";
 
 export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiKey[]; now?: () => Date;
   /** Tells the team about a booking waiting for payment confirmation (Telegram). Never blocks the booking. */
@@ -76,7 +76,7 @@ async function plansAction(deps: Deps) {
   return {
     open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS,
     games: { paid: PAID_GAMES, free: FREE_GAMES },
-    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, handover_window: HANDOVER_WINDOW, porter_note: PORTER_NOTE,
+    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, handover_window: HANDOVER_WINDOW, porter_note: PORTER_NOTE, same_day_max_hours: SAME_DAY_MAX_HOURS, same_day_note: SAME_DAY_NOTE,
     payment: payMode(deps) === "upi"
       ? { mode: "upi", upi_id: UPI.id, payee: UPI.payee, qr: UPI.qr, hold_minutes: PAY_HOLD_MINUTES, proof_hold_hours: PROOF_HOLD_HOURS }
       : { mode: "razorpay" },
@@ -119,7 +119,7 @@ async function startAction(b: any, deps: Deps) {
   if (isNaN(start.getTime())) throw new UserError("Pick a start date and time.");
   if (start.getTime() < now.getTime() + 60 * 60_000) throw new UserError("Start time must be at least 1 hour from now.");
   if (start.getTime() > now.getTime() + 60 * 24 * 3600_000) throw new UserError("You can book up to 60 days ahead.");
-  const end = new Date(start.getTime() + q.plan.hours * 3600_000);
+  const end = rentalEnd(q.plan.hours, start);
   const W = HANDOVER_WINDOW.label;
   if (q.handover !== "self" && start.getUTCMinutes() % 30 !== 0)
     throw new UserError(`For delivery or collection, pick one of our slots between ${W}.`);

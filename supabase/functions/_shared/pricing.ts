@@ -15,7 +15,7 @@ export interface Plan {
 }
 
 export const PLANS: Plan[] = [
-  { id: "12h", label: "12 Hours", hours: 12,  rent: 800,   deposit: 2000, controller: 250,  note: "Same-day play" },
+  { id: "12h", label: "12 Hours", hours: 12,  rent: 800,   deposit: 2000, controller: 250,  note: "Same day, back by midnight" },
   { id: "24h", label: "24 Hours", hours: 24,  rent: 1200,  deposit: 2000, controller: 250,  note: "₹1,200 / day" },
   { id: "3d",  label: "3 Days",   hours: 72,  rent: 2900,  deposit: 2000, controller: 450,  note: "≈ ₹967 / day" },
   { id: "1w",  label: "1 Week",   hours: 168, rent: 3900,  deposit: 2000, controller: 700,  note: "≈ ₹557 / day" },
@@ -126,6 +126,17 @@ export const HANDOVER_WINDOW = { from: 11 * 60, to: 14 * 60, label: "11 AM to 2 
 export function inHandoverWindow(d: Date): boolean {
   const m = (d.getUTCHours() * 60 + d.getUTCMinutes() + 330) % 1440; // IST = UTC+5:30
   return m >= HANDOVER_WINDOW.from && m <= HANDOVER_WINDOW.to;
+}
+/** 12 Hours is a same-day rental: pick up before 12 PM for the full 12 hours. Whatever the pick-up time,
+ *  the PS5 comes back by 12 AM (midnight) that night, India time. Longer plans run their full hours. */
+export const SAME_DAY_MAX_HOURS = 12;
+export const SAME_DAY_NOTE = "12 Hours is a same-day rental. Pick up before 12 PM to get the full 12 hours. Whatever time you pick up, the PS5 must be returned by 12 AM (midnight) the same night.";
+export function rentalEnd(planHours: number, start: Date): Date {
+  const full = new Date(start.getTime() + planHours * 3600_000);
+  if (planHours > SAME_DAY_MAX_HOURS) return full;
+  const ist = start.getTime() + 330 * 60_000;                         // shift to IST
+  const midnightIst = Math.floor(ist / 86_400_000 + 1) * 86_400_000;  // next 00:00 IST
+  return new Date(Math.min(full.getTime(), midnightIst - 330 * 60_000));
 }
 export const PORTER_NOTE = "Can't come yourself? Book a Porter to pick up and drop the PS5 for you. You book and pay Porter directly.";
 

@@ -7,7 +7,7 @@ import { Razorpay, ageFrom } from "../supabase/functions/_shared/providers.ts";
 import { hmacSha256Hex } from "../supabase/functions/_shared/crypto.ts";
 import { parseSecureQr, verifyUidaiSignature } from "../supabase/functions/_shared/aadhaarQr.ts";
 import { UIDAI_KEYS } from "../supabase/functions/_shared/uidaiKeys.ts";
-import { quote } from "../supabase/functions/_shared/pricing.ts";
+import { quote, rentalEnd } from "../supabase/functions/_shared/pricing.ts";
 import type { Db, Booking } from "../supabase/functions/_shared/db.ts";
 import { makeQr, testKeyPair } from "./qr_fixture.ts";
 
@@ -156,7 +156,7 @@ Deno.test("full happy path: QR check → pay → paid", async () => {
   assertEquals(row.id_address, "B-402, Undri Road, Near Bellagio, Bhintade Nagar, Undri, Haveli, Pune, Maharashtra - 411060");
   assertEquals(row.alt_contact_phone, "9890011122"); assertEquals(row.pincode, "411060");
   assertEquals(row.games[0].name, "GTA VI"); assertEquals(row.extra_games_note, "GTA VI (free)");
-  assertEquals(row.terms_version, "v7-2026-12-30"); assert(row.terms_accepted_at);
+  assertEquals(row.terms_version, "v8-2026-12-30"); assert(row.terms_accepted_at);
   assertEquals(row.selfie_path, `${row.ref}/photo.jpg`); assert(docs.has(`${row.ref}/photo.jpg`));
   assertEquals(row.address_proof_path, null);
   assert(docs.has(`${row.ref}/aadhaar-1.jpg`) && docs.has(`${row.ref}/aadhaar-2.jpg`));
@@ -380,4 +380,17 @@ Deno.test("UPI mode: QR details, screenshot upload, PS5 held until staff confirm
   row.status = "paid";
   const st = await post(d, { action: "status", id, token });
   assertEquals(st.body.paid, true);
+});
+
+Deno.test("12 Hours is same-day: full 12h before noon, otherwise back by midnight IST", () => {
+  const ist = (d: string) => new Date(d + "+05:30");
+  // 9 AM pick-up: full 12 hours, back 9 PM
+  assertEquals(rentalEnd(12, ist("2027-01-05T09:00:00")).toISOString(), ist("2027-01-05T21:00:00").toISOString());
+  // 11:45 AM: 11:45 PM, still the same day
+  assertEquals(rentalEnd(12, ist("2027-01-05T11:45:00")).toISOString(), ist("2027-01-05T23:45:00").toISOString());
+  // Noon or later: back by 12 AM that night
+  assertEquals(rentalEnd(12, ist("2027-01-05T12:00:00")).toISOString(), ist("2027-01-06T00:00:00").toISOString());
+  assertEquals(rentalEnd(12, ist("2027-01-05T18:30:00")).toISOString(), ist("2027-01-06T00:00:00").toISOString());
+  // Longer plans keep their full hours
+  assertEquals(rentalEnd(24, ist("2027-01-05T18:30:00")).toISOString(), ist("2027-01-06T18:30:00").toISOString());
 });

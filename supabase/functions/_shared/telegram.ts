@@ -22,8 +22,14 @@ export function tgApi(token: string, fetcher: typeof fetch = fetch): TgApi {
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
 const inr = (n: unknown) => "₹" + Number(n ?? 0).toLocaleString("en-IN");
-export const ist = (iso: string) => new Date(iso).toLocaleString("en-IN",
-  { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+export const ist = (iso: string) => {
+  const d = new Date(iso);
+  // 12 Hours rentals end at midnight: say "Tue, 5 Jan, 12 midnight" rather than "Wed, 6 Jan, 12:00 am"
+  if ((d.getUTCHours() * 60 + d.getUTCMinutes() + 330) % 1440 === 0) {
+    return new Date(d.getTime() - 60_000).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" }) + ", 12 midnight";
+  }
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+};
 const HANDOVER: Record<string, string> = {
   self: "Self pick-up & drop at WAGMI", deliver: "We deliver · they return", collect: "They pick up · we collect", both: "Delivery + collection",
 };

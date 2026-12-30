@@ -69,3 +69,8 @@ Deno.test("reminder replies to the original alert", async () => {
   await sendReminder(tg, "-100123", booking());
   assert(calls[0].body.text.includes("WG-7K3P9")); assertEquals(calls[0].body.reply_parameters.message_id, 55);
 });
+
+Deno.test("midnight return reads as the same night", async () => {
+  const { ist } = await import("../supabase/functions/_shared/telegram.ts");
+  assertEquals(ist("2027-01-05T18:30:00Z"), "Tue, 5 Jan, 12 midnight");   // 00:00 IST on the 6th
+});
