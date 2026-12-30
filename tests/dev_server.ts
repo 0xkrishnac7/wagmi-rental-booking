@@ -10,7 +10,7 @@ const PORT = 8787, ORIGIN = `http://localhost:${PORT}`;
 const S: Record<string, string> = {
   RAZORPAY_KEY_ID: "rzp_test_LOCAL", RAZORPAY_KEY_SECRET: "local_secret", SITE_URL: ORIGIN + "/",
 };
-const env = (k: string) => S[k];
+const env = (k: string) => k === "KYC_MANUAL_FALLBACK" ? Deno.env.get("KYC_MANUAL_FALLBACK") : S[k];
 const rows: Booking[] = [];
 const settings = { rental_units: "1", require_pan: "false", kyc_daily_cap: "40", bookings_open: "true" };
 const db: Db = {

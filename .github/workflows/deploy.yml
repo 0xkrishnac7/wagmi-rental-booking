@@ -24,8 +24,28 @@ jobs:
         with: { deno-version: v2.x }
       - run: deno test -A tests/flow_test.ts tests/ig_intent_test.ts tests/ig_bot_test.ts tests/telegram_test.ts tests/mailer_test.ts tests/whatsapp_test.ts
 
+  # A full booking in a real browser (phone + desktop), in both ID-check modes. If the page can't take a
+  # booking end to end, nothing is deployed.
+  browser:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { kyc_manual_fallback: ["on", "off"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright segno reportlab pypdf pillow
+      - run: python -m playwright install --with-deps chromium
+      - run: bash tests/run_browser_test.sh
+        env: { KYC_MANUAL_FALLBACK: "${{ matrix.kyc_manual_fallback }}" }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: "browser-screenshots-${{ matrix.kyc_manual_fallback }}", path: /tmp/shots }
+
   api:
-    needs: test
+    needs: [test, browser]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +61,7 @@ jobs:
           supabase functions deploy telegram-bot --remote="${{ vars.SUPABASE_PROJECT_REF }}" --no-verify-jwt --yes
 
   page:
-    needs: test
+    needs: [test, browser]
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
     steps:

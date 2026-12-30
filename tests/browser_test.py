@@ -1,11 +1,14 @@
+import os
 # Clicks through the whole booking in headless Chrome against tests/dev_server.ts.
 # Needs /tmp/qr_photo.jpg (genuine, test-signed) and /tmp/qr_forged.png from the dev server setup.
 import json, sys, urllib.request
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/shots"
+os.makedirs(OUT, exist_ok=True)
 URL = "http://localhost:8787/"
-CHROME = "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"
+CHROME = os.environ.get("CHROME") or ("/opt/pw-browsers/chromium-1243/chrome-linux64/chrome" if os.path.exists("/opt/pw-browsers/chromium-1243/chrome-linux64/chrome") else None)
+FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 
 def fill_form(pg, start, selfie=True):
     pg.goto(URL); pg.wait_for_selector("#p-3d")
@@ -32,9 +35,9 @@ with sync_playwright() as p:
     # 1) Forged QR is rejected by the server, no booking made
     pg = b.new_page(viewport={"width": 390, "height": 844})
     fill_form(pg, "2027-01-20T11:00")
-    pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/qr_forged.png"])
+    pg.set_input_files("#aFiles", [f"{FIX}/aadhaar_front.png", "/tmp/qr_forged.png"])
     pg.wait_for_selector("#qrState.ok", timeout=30000)
-    pg.set_input_files("#proofFile", "/tmp/qrt/bill_bellagio.jpg"); pg.wait_for_selector("#proofState img", timeout=15000)
+    pg.set_input_files("#proofFile", f"{FIX}/bill_bellagio.jpg"); pg.wait_for_selector("#proofState img", timeout=15000)
     pg.wait_for_selector("#proofNeed.ok", timeout=120000)   # proof shows the typed address
     # Regression: the proof must not be re-checked over and over (that kept the Pay button blocked)
     checks = []
@@ -43,23 +46,28 @@ with sync_playwright() as p:
     assert len(checks) <= 1, f"proof re-checked {len(checks)} times in 6 s"
     assert pg.is_enabled("#go")
     pg.click("#go")
-    pg.wait_for_selector("#msg .notice.error", timeout=15000)
-    err = pg.text_content("#msg")
-    assert "genuine" in err, err
+    if os.environ.get("KYC_MANUAL_FALLBACK") == "off":
+        pg.wait_for_selector("#msg .notice.error", timeout=15000)
+        err = pg.text_content("#msg")
+        assert "genuine" in err, err
+        print("forged QR rejected:", err.strip()[:90])
+    else:   # manual ID check mode: the booking goes on to payment, the team checks the Aadhaar by hand
+        pg.wait_for_selector("#s3:not([hidden])", timeout=20000)
+        print("unverified QR: goes to payment for a manual ID check")
     pg.screenshot(path=f"{OUT}/qr-forged.png", full_page=True)
-    print("forged QR rejected:", err.strip()[:90])
     pg.close()
 
     # 2) Not a QR at all
     pg = b.new_page(viewport={"width": 390, "height": 844})
     fill_form(pg, "2027-01-20T11:00")
-    pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/aadhaar_front.jpg"])
-    pg.wait_for_selector("#qrState.bad", timeout=30000)
+    pg.set_input_files("#aFiles", [f"{FIX}/aadhaar_front.png", f"{FIX}/aadhaar_front.jpg"])
+    pg.wait_for_selector("#qrState.bad, #qrState.warn", timeout=30000)
     pg.set_input_files("#aCam", "/tmp/qr_photo.jpg")   # a third file is refused
     pg.wait_for_function("document.getElementById('qrState').textContent.includes('up to 2')", timeout=5000)
     assert pg.locator("#aList .afile").count() == 2
     print("no-QR picture:", pg.text_content("#qrState").strip()[:80])
-    assert pg.is_disabled("#go")
+    # Manual ID check mode: a card whose QR can't be read can still continue (the team checks it by hand)
+    assert pg.is_disabled("#go") == (os.environ.get("KYC_MANUAL_FALLBACK") == "off"), pg.text_content("#goHint")
     pg.close()
 
     # 3) Happy path with a phone photo of the QR, on phone and desktop
@@ -111,7 +119,7 @@ with sync_playwright() as p:
         assert pg.is_hidden("#sameDayNote")
         if name == "mobile":
             # Card photos: a PNG of the front and a JPEG of the back, chosen together
-            pg.set_input_files("#aFiles", ["/tmp/aadhaar_front.png", "/tmp/qr_photo.jpg"])
+            pg.set_input_files("#aFiles", [f"{FIX}/aadhaar_front.png", "/tmp/qr_photo.jpg"])
         else:
             # e-Aadhaar PDF, password-protected
             pg.set_input_files("#aFiles", "/tmp/eaadhaar.pdf")
@@ -134,10 +142,10 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(500)
                 pg.wait_for_function("(() => { const t = document.querySelector('#proofNeed').textContent; return /matches|match:|not clear/i.test(t) && !t.includes('Reading'); })()", timeout=120000)
                 return pg.text_content("#proofNeed")
-            t = proof("/tmp/qrt/bill_other.jpg"); print("proof other:", t[:70]); assert "match" in t.lower() or "not clear" in t.lower(), t
+            t = proof(f"{FIX}/bill_other.jpg"); print("proof other:", t[:70]); assert "match" in t.lower() or "not clear" in t.lower(), t
             assert pg.is_disabled("#go")
-            t = proof("/tmp/qrt/bill_match.jpg"); print("proof photo:", t[:70]); assert "matches" in t, t
-            t = proof("/tmp/qrt/bill_match.pdf"); print("proof pdf:", t[:70]); assert "matches" in t, t
+            t = proof(f"{FIX}/bill_match.jpg"); print("proof photo:", t[:70]); assert "matches" in t, t
+            t = proof(f"{FIX}/bill_match.pdf"); print("proof pdf:", t[:70]); assert "matches" in t, t
             assert not pg.is_disabled("#go") or "Still needed" in pg.text_content("#goHint")
             pg.fill("#address", "Flat 99, Some Other Place, Pune")   # typed address changes: proof re-checked
             pg.wait_for_timeout(2500)
@@ -171,5 +179,8 @@ with sync_playwright() as p:
     for r in rows:
         assert "qr" not in r and not any("20261228" in str(v) for v in r.values()), "no QR / reference id stored"
     print([(r["ref"], r["status"], r["total_inr"], r["id_name"], r["id_phone_match"], r["id_name_match"]) for r in rows])
-    assert all(r["status"] == "payment_submitted" and r["payment_proof_path"] == r["ref"] + "/payment.jpg" for r in rows), rows
+    done = [r for r in rows if r["kyc_status"] == "QR_VERIFIED"]
+    assert len(done) == 2 and all(r["status"] == "payment_submitted" and r["payment_proof_path"] == r["ref"] + "/payment.jpg" for r in done), rows
+    manual = [r for r in rows if r["kyc_status"] == "MANUAL_REVIEW"]
+    assert len(manual) == (0 if os.environ.get("KYC_MANUAL_FALLBACK") == "off" else 1), manual
     b.close()

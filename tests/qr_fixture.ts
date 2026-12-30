@@ -3,7 +3,7 @@
 import type { UidaiKey } from "../supabase/functions/_shared/uidaiKeys.ts";
 
 export interface FakeId {
-  version?: "V2" | null; name: string; dob: string; gender?: string; mobile?: string;
+  version?: "V2" | "V5" | "V7" | null; name: string; dob: string; gender?: string; mobile?: string;
   aadhaarLast4?: string; pc?: string; photoBytes?: number;
 }
 
@@ -46,7 +46,10 @@ export async function makeQr(id: FakeId, privateKey: CryptoKey): Promise<string>
   const photo = crypto.getRandomValues(new Uint8Array(id.photoBytes ?? 300));
   let body: Uint8Array;
   if (id.version) {
-    const text = [id.version, ...fields, id.mobile ? id.mobile.slice(-4) : ""].join("\xff") + "\xff";
+    // V2: last 4 digits of the mobile. V5 (2026 cards): masked mobile "xxxxxx1234", then 2 more short fields.
+    const mob = id.mobile ? (id.version === "V2" ? id.mobile.slice(-4) : "xxxxxx" + id.mobile.slice(-4)) : "";
+    const extra = id.version === "V2" ? [] : ["", "N"];
+    const text = [id.version, ...fields, mob, ...extra].join("\xff") + "\xff";
     body = cat(latin1(text), photo);
   } else {
     const text = fields.join("\xff") + "\xff";

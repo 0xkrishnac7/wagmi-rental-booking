@@ -6,7 +6,10 @@
 // (SHA256withRSA) over every byte before it, made with a UIDAI offline certificate.
 //
 //   Legacy layout:  16 fields, photo, [email hash], [mobile hash], signature
-//   V2/V3/V5:       "V2", 16 fields, last 4 digits of mobile, photo, signature
+//   V2/V3/V5:       "V2", 16 fields, mobile (last 4 digits; V5 cards print it masked, e.g. "xxxxxx1234"),
+//                   [V5: a few more short fields], photo, signature
+// Any newer "V<n>" is accepted too, as long as the fields parse and UIDAI's signature verifies:
+// the signature, not the version number, is what proves the QR is genuine.
 //
 // We don't store the decoded reference id, the QR's photo or the raw QR. (The customer's
 // Aadhaar photos are stored privately in the rental-docs bucket, with their consent.)
@@ -16,7 +19,7 @@ import type { UidaiKey } from "./uidaiKeys.ts";
 export const SIGNATURE_BYTES = 256;
 const MAX_DIGITS = 9000;
 const MAX_DECOMPRESSED = 64 * 1024;
-const SUPPORTED_VERSIONS = ["V2", "V3", "V4", "V5"];
+const MIN_VERSION = 2;
 const FIELDS = [
   "email_mobile", "reference_id", "name", "dob", "gender",
   "careof", "dist", "landmark", "house", "loc", "pc", "po", "state", "street", "subdist", "vtc",
@@ -85,7 +88,7 @@ export async function parseSecureQr(digits: string): Promise<AadhaarQr> {
   const firstSep = signed.indexOf(0xff);
   const first = firstSep > 0 ? latin1.decode(signed.subarray(0, firstSep)) : "";
   if (/^V\d+$/.test(first)) {
-    if (!SUPPORTED_VERSIONS.includes(first)) throw new QrError("unsupported_version");
+    if (Number(first.slice(1)) < MIN_VERSION) throw new QrError("unsupported_version");
     version = first;
   }
   const names: string[] = version ? ["version", ...FIELDS, "mobile_last_four"] : [...FIELDS];
@@ -109,12 +112,27 @@ export async function parseSecureQr(digits: string): Promise<AadhaarQr> {
   for (const k of ["careof", "house", "street", "landmark", "loc", "vtc", "po", "subdist", "dist", "state", "pc"]) {
     if (f[k]) address[k] = f[k];
   }
-  const ml4 = f.mobile_last_four ?? "";
+  const ml4 = (f.mobile_last_four ?? "").match(/(\d{4})$/)?.[1] ?? "";
   return {
     version, referenceId: f.reference_id, name: f.name, dob: f.dob, gender: f.gender,
     address, pincode: f.pc ?? "", mobileLastFour: /^\d{4}$/.test(ml4) ? ml4 : null,
     mobileHashHex, signed, signature,
   };
+}
+
+/** What we can say about a QR without any personal data: for the issue log when a check fails. */
+export async function qrDiagnostics(digits: string): Promise<{ digits: number; gzip: boolean; version: string | null; fields: number | null }> {
+  const out = { digits: digits.length, gzip: false, version: null as string | null, fields: null as number | null };
+  if (!/^\d{100,9000}$/.test(digits)) return out;
+  try {
+    const bytes = await gunzip(decimalToBytes(digits));
+    out.gzip = true;
+    const head = bytes.subarray(0, Math.min(bytes.length, 600));
+    const first = latin1.decode(head.subarray(0, Math.max(0, head.indexOf(0xff))));
+    out.version = /^V\d+$/.test(first) ? first : null;
+    out.fields = head.reduce((n, b) => n + (b === 0xff ? 1 : 0), 0);
+  } catch { /* not a gzip QR */ }
+  return out;
 }
 
 /** True if UIDAI (one of the pinned keys) signed this QR. Returns the key label. */

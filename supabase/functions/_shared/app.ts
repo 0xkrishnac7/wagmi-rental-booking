@@ -21,7 +21,9 @@ export interface Deps { db: Db; env: Env; razorpay: Razorpay; uidaiKeys?: UidaiK
   /** Tells the team about a booking waiting for payment confirmation (Telegram). Never blocks the booking. */
   notify?: (row: Booking) => Promise<void>;
   /** Emails the customer (from WAGMI's Gmail). Never blocks the booking. */
-  mail?: (row: Booking, kind: "received" | "confirmed" | "cancelled") => Promise<string> }
+  mail?: (row: Booking, kind: "received" | "confirmed" | "cancelled") => Promise<string>;
+  /** Records a refused booking attempt (and alerts the team if a customer is stuck). Never blocks. */
+  onIssue?: (issue: { action: string; reason: string; body: any; userAgent: string }) => Promise<void> }
 
 const MAX_BOOKINGS_PER_PHONE_PER_DAY = 4;
 
@@ -49,8 +51,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
   if (req.method !== "POST") return reply({ error: "Use POST" }, 405);
 
+  let lastBody: any = null;
   try {
     const body = await req.json().catch(() => { throw new UserError("Bad request."); });
+    lastBody = body;
     const action = String(body?.action ?? "");
     switch (action) {
       case "plans":          return reply(await plansAction(deps));
@@ -65,7 +69,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       default: throw new UserError("Unknown action.");
     }
   } catch (e) {
-    if (e instanceof UserError) return reply({ error: e.message }, e.status);
+    if (e instanceof UserError) {
+      if (lastBody?.action === "start" && deps.onIssue) {
+        await deps.onIssue({ action: "start", reason: e.message, body: lastBody, userAgent: req.headers.get("user-agent") ?? "" }).catch((x) => console.error("issue log", x));
+      }
+      return reply({ error: e.message }, e.status);
+    }
+    if (lastBody?.action === "start" && deps.onIssue) {
+      await deps.onIssue({ action: "start", reason: "server error: " + String((e as Error)?.message ?? e).slice(0, 200), body: lastBody, userAgent: req.headers.get("user-agent") ?? "" }).catch(() => {});
+    }
     console.error(e);
     return reply({ error: `Something went wrong on our side. ${CALL}` }, 500);
   }
@@ -78,7 +90,7 @@ async function plansAction(deps: Deps) {
   return {
     open: s.bookings_open !== "false", included: INCLUDED, plans: PLANS, addons: ADDONS,
     games: { paid: PAID_GAMES, free: FREE_GAMES },
-    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, handover_window: HANDOVER_WINDOW, porter_note: PORTER_NOTE, same_day_max_hours: SAME_DAY_MAX_HOURS, same_day_note: SAME_DAY_NOTE,
+    handover: HANDOVER, free_delivery_from_hours: FREE_DELIVERY_FROM_HOURS, self_pickup_only_max_hours: SELF_PICKUP_ONLY_MAX_HOURS, handover_window: HANDOVER_WINDOW, porter_note: PORTER_NOTE, same_day_max_hours: SAME_DAY_MAX_HOURS, same_day_note: SAME_DAY_NOTE, manual_id_check: (deps.env("KYC_MANUAL_FALLBACK") ?? "on") !== "off",
     payment: payMode(deps) === "upi"
       ? { mode: "upi", upi_id: UPI.id, payee: UPI.payee, qr: UPI.qr, hold_minutes: PAY_HOLD_MINUTES, proof_hold_hours: PROOF_HOLD_HOURS }
       : { mode: "razorpay" },

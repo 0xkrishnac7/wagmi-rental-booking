@@ -57,7 +57,7 @@ const fakeFetch: typeof fetch = async (input, init) => {
 };
 
 const deps = (db: Db) => ({ db, env, razorpay: new Razorpay(env, fakeFetch), uidaiKeys: [TEST_KEY] });
-const post = (d: ReturnType<typeof deps>, body: unknown) =>
+const post = (d: ReturnType<typeof deps> & Partial<import("../supabase/functions/_shared/app.ts").Deps>, body: unknown) =>
   handle(new Request("https://x/rental", { method: "POST", body: JSON.stringify(body) }), d).then(async (r) => ({ status: r.status, body: await r.json() }));
 
 // Tomorrow (India date) at the given India time; default 11:00 IST, inside the 11 AM–2 PM delivery window.
@@ -409,4 +409,46 @@ Deno.test("manual ID fallback (default on): unreadable or unverified QR still bo
   assertEquals(kid.status, 400); assert(kid.body.error.includes("18"));
   const ok = await post(d, await startBody({ phone: "9876500003" }));
   assertEquals(ok.status, 200); assertEquals(db.rows.at(-1)!.kyc_status, "QR_VERIFIED");
+});
+
+Deno.test("Aadhaar QR formats: V5 (2026 cards, masked mobile + extra fields) and future versions are read and verified", async () => {
+  const { parseSecureQr, verifyUidaiSignature, qrDiagnostics } = await import("../supabase/functions/_shared/aadhaarQr.ts");
+  for (const version of ["V2", "V5", "V7"] as const) {
+    const digits = await makeQr({ ...adult, version }, privateKey);
+    const q = await parseSecureQr(digits);
+    assertEquals(q.version, version);
+    assertEquals(q.mobileLastFour, adult.mobile!.slice(-4), version);
+    assertEquals(q.pincode, "411060", version);
+    assert(await verifyUidaiSignature(q, [TEST_KEY]), version);
+    const diag = await qrDiagnostics(digits);
+    assertEquals([diag.gzip, diag.version], [true, version]);
+    // and the whole booking goes through with automatic verification
+    const db = memDb(); const d = deps(db);
+    const r = await post(d, await startBody({ qr: digits }));
+    assertEquals(r.status, 200, `${version}: ${JSON.stringify(r.body)}`);
+    assertEquals(db.rows[0].kyc_status, "QR_VERIFIED", version);
+    assertEquals(db.rows[0].id_phone_match, true, version);
+  }
+  assertEquals((await qrDiagnostics("123")).gzip, false);
+});
+
+Deno.test("refused bookings are logged (no Aadhaar content) and a stuck customer alerts the team once", async () => {
+  const { issueHandler } = await import("../supabase/functions/_shared/issues.ts");
+  const rows: any[] = []; const alerts: string[] = [];
+  const store = {
+    async add(r: any) { rows.push({ ...r, id: rows.length + 1, alerted: false, at: Date.now() }); return rows.length; },
+    async recent(phone: string) { return rows.filter((r) => r.phone === phone); },
+    async markAlerted(id: number) { rows[id - 1].alerted = true; },
+  };
+  const onIssue = issueHandler(store, async (h) => { alerts.push(h); });
+  const d = { ...deps(memDb()), env: (k: string) => k === "KYC_MANUAL_FALLBACK" ? "off" : SECRETS[k], onIssue };
+  for (let i = 0; i < 3; i++) await post(d, await startBody({ qr: await makeQr(adult, (await testKeyPair()).privateKey) }));
+  assertEquals(rows.length, 3);
+  assertEquals(rows[0].phone, "9822012345"); assertEquals(rows[0].qr_version, "V2"); assert(rows[0].reason.includes("genuine"));
+  assert(!JSON.stringify(rows).includes("Rohan Patil\\u00ff"), "no QR content stored");
+  assertEquals(alerts.length, 1, "one alert for the 2nd refusal, not again for the 3rd");
+  assert(alerts[0].includes("Customer stuck") && alerts[0].includes("98220") && alerts[0].includes("genuine"));
+  // a normal booking logs nothing
+  const ok = await post({ ...deps(memDb()), onIssue }, await startBody({ phone: "9876500009" }));
+  assertEquals(ok.status, 200); assertEquals(rows.length, 3);
 });
